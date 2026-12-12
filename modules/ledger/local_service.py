@@ -17,7 +17,6 @@ import webbrowser
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
 from http.client import HTTPConnection, HTTPException
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -31,7 +30,6 @@ if __package__ in {None, ""}:
 from modules.dividend_alerts import api as alert_api  # noqa: E402
 from modules.ledger import wiki  # noqa: E402
 from modules.market_data import api as market_api  # noqa: E402
-from modules.market_data.providers import FreeMarketDataProvider, MarketDataError, market_code  # noqa: E402
 
 symbols_from_query = market_api.symbols_from_query
 position_quotes_command = market_api.position_quotes_command
@@ -310,7 +308,7 @@ def validate_ledger_payload(payload: object) -> dict[str, Any]:
 
 def write_ledger_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     created_at = utc_now()
-    payload_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    payload_json = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     with closing(connect_ledger_db()) as conn, conn:
         cursor = conn.execute(
             "INSERT INTO snapshots (created_at, payload_json) VALUES (?, ?)",
@@ -535,11 +533,15 @@ class SyncHandler(SimpleHTTPRequestHandler):
 
     def send_json(self, status: HTTPStatus, payload: dict[str, Any]) -> None:
         body = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # Navigation can cancel a read after the response has already been prepared.
+            self.close_connection = True
 
     def client(self) -> GiteeClient:
         return GiteeClient(self.config)
@@ -642,21 +644,11 @@ class SyncHandler(SimpleHTTPRequestHandler):
         try:
             query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True,
                                           max_num_fields=1, errors="strict")
-            symbol = query.get("symbol", [""])[0]
-            if not re.fullmatch("[0-9]{6}", symbol) or not market_code(symbol):
-                raise ValueError()
+            quote = market_api.live_quote(query.get("symbol", [""])[0])
         except ValueError:
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "message": "请选择支持的沪深标的"})
             return
-        try:
-            result = FreeMarketDataProvider().fetch_quote(symbol)
-            price = Decimal(str(result.get("price")))
-            if (result.get("symbol") != symbol or not price.is_finite() or price <= 0
-                    or not result.get("trade_time") or not result.get("source")):
-                raise ValueError()
-            quote = {"symbol": symbol, "price": format(price, "f"), "currency": "CNY",
-                     "source": result["source"], "trade_time": result["trade_time"]}
-        except (OSError, HTTPException, MarketDataError, InvalidOperation, ValueError, IndexError, KeyError, TypeError):
+        except market_api.MarketDataError:
             self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "message": "当前行情不可用"})
             return
         self.send_json(HTTPStatus.OK, {"ok": True, "quote": quote})

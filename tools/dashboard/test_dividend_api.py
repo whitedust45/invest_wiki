@@ -85,3 +85,17 @@ class AlertApiTests(unittest.TestCase):
         self.assertIsNone(older["nextCursor"])
         for params in ({"cursor":"?"}, {"limit":"0"}, {"limit":"10000"}):
             self.assertEqual(request("status", params)["status"], 400)
+    def test_personal_configuration_tolerates_windows_utf8_signature_and_never_leaks_tokens(self):
+        from modules.dividend_alerts.api import request
+        self.enterContext(patch.dict(os.environ, {"INVEST_ALERT_HOME": self.home, "LOCALAPPDATA": self.home}, clear=True))
+        (Path(self.home)/"notifications.env").write_text("ALERT_PUSHPLUS_TOKEN=local-only\n", encoding="utf-8-sig")
+        result = request("status")
+        self.assertEqual(result["channels"], ["desktop","pushplus"])
+        self.assertNotIn("local-only",str(result))
+
+    def test_blank_example_never_activates_a_channel(self):
+        from modules.dividend_alerts.api import request
+        self.enterContext(patch.dict(os.environ, {"INVEST_ALERT_HOME": self.home, "LOCALAPPDATA": self.home}, clear=True))
+        template = ROOT / "modules/dividend_alerts/notifications.env.example"
+        (Path(self.home)/"notifications.env").write_bytes(template.read_bytes())
+        self.assertEqual(request("status")["channels"], ["desktop"])

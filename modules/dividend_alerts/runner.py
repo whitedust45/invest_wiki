@@ -5,7 +5,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta, timezone
 
-from modules.market_data.close import FEED_ERRORS
+from modules.market_data.api import FEED_ERRORS
 from .rules import METRICS, Rule, evaluate
 from .store import AlertStore, Conflict
 

@@ -30,3 +30,7 @@ apps/dashboard/data/market-data.db-*
 **/target/
 **/.env.local
 **/.env
+# 个人收盘提醒凭据及 SQLite 数据
+notifications.env
+alerts.sqlite3
+alerts.sqlite3-*

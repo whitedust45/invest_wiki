@@ -8,17 +8,22 @@ from __future__ import annotations
 
 import concurrent.futures
 import json
+import re
 import subprocess
 import sys
 import threading
 import uuid
 from contextlib import closing
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from modules.market_data.close import FEED_ERRORS, CloseMarket
+from modules.market_data.providers import (SYNC_ENV_FILE, FreeMarketDataProvider, MarketDataError,
+                                           TushareProClient, market_code, read_env_file)
 from modules.market_data.store import connect_market_data_db, upsert_instrument
-from modules.market_data.watchlist import load_wiki_tracked_instruments
+from modules.market_data.watchlist import extract_high_dividend_instruments, load_wiki_tracked_instruments
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -26,6 +31,44 @@ DASHBOARD_DATA_DIR = ROOT / "apps" / "dashboard" / "data"
 POSITION_QUOTES_JSON = DASHBOARD_DATA_DIR / "position-quotes.json"
 POSITION_HISTORY_JSON = DASHBOARD_DATA_DIR / "position-history.json"
 QUOTES_CLI = ROOT / "modules" / "market_data" / "quotes.py"
+
+
+def live_quote(symbol: str) -> dict[str, str]:
+    """Return one read-only, dated CNY quote. Never execute returned provider text."""
+    if not re.fullmatch("[0-9]{6}", symbol) or not market_code(symbol):
+        raise ValueError("请选择支持的沪深标的")
+    try:
+        result = FreeMarketDataProvider().fetch_quote(symbol)
+        price = Decimal(str(result.get("price")))
+        if (result.get("symbol") != symbol or not price.is_finite() or price <= 0
+                or not result.get("trade_time") or not result.get("source")):
+            raise ValueError()
+        return {"symbol": symbol, "price": format(price, "f"), "currency": "CNY",
+                "source": result["source"], "trade_time": result["trade_time"]}
+    except (*FEED_ERRORS, InvalidOperation):
+        raise MarketDataError("当前行情不可用") from None
+
+
+def close_market(token: str | None = None) -> CloseMarket:
+    token = token or read_env_file(SYNC_ENV_FILE).get("TUSHARE_TOKEN")
+    return CloseMarket(tushare=TushareProClient(token) if token else None)
+
+
+def dividend_candidates() -> list[dict]:
+    """Expose only display names and symbols, never thresholds or research valuations."""
+    source = DASHBOARD_DATA_DIR / "dividend-watchlist-defaults.json"
+    try:
+        items = json.loads(source.read_text(encoding="utf-8-sig")).get("universe", [])
+    except (OSError, ValueError, AttributeError):
+        items = []
+    by_symbol = {}
+    for item in [*extract_high_dividend_instruments(ROOT), *(items if isinstance(items, list) else [])]:
+        if not isinstance(item, dict):
+            continue
+        symbol, name = item.get("symbol"), item.get("name")
+        if isinstance(symbol, str) and isinstance(name, str) and market_code(symbol):
+            by_symbol.setdefault(symbol, {"symbol": symbol, "name": name})
+    return list(by_symbol.values())
 
 
 def symbols_from_query(query: dict[str, list[str]], default: list[str] | None = None) -> list[str]:

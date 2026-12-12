@@ -202,3 +202,20 @@ class LocalLedgerTests(unittest.TestCase):
             status, _, data = self.request(path + "600036")
             self.assertEqual(status,503)
             self.assertNotIn(b"secret",data)
+    def test_navigation_cancelling_a_response_is_harmless_but_other_io_failures_surface(self):
+        from unittest.mock import Mock
+        client = Mock()
+        for error in (BrokenPipeError(), ConnectionResetError(), ConnectionAbortedError()):
+            client.wfile.write.side_effect = error
+            ledger.SyncHandler.send_json(client,200,{"ok": True})
+            self.assertTrue(client.close_connection)
+        client.wfile.write.side_effect = OSError("unexpected")
+        with self.assertRaises(OSError):
+            ledger.SyncHandler.send_json(client,200,{"ok": True})
+
+    def test_infinite_quantities_cannot_damage_the_latest_snapshot(self):
+        snapshot = {"entries": [{"amount":1}], "settings": {}}
+        self.assertEqual(self.request("/api/ledger","POST",snapshot)[0],200)
+        for bad in (float("inf"),float("-inf"),float("nan")):
+            self.assertEqual(self.request("/api/ledger","POST",{"entries":[{"amount":bad}]})[0],400)
+        self.assertEqual(json.loads(self.request("/api/ledger")[2])["snapshot"]["ledger"],snapshot)

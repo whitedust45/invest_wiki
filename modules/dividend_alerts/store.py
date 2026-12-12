@@ -12,7 +12,7 @@ from contextlib import closing, contextmanager
 from dataclasses import replace
 from pathlib import Path
 
-from modules.market_data.watchlist import ROOT, extract_high_dividend_instruments
+from modules.market_data.api import dividend_candidates
 from .rules import A_SHARE, Rule
 
 
@@ -23,17 +23,7 @@ def data_dir() -> Path:
 
 def candidates() -> list[dict]:
     """Only names and codes cross this boundary. Never use a Wiki valuation as a close."""
-    source = ROOT / "apps/dashboard/data/dividend-watchlist-defaults.json"
-    try:
-        items = json.loads(source.read_text(encoding="utf-8")).get("universe", [])
-    except (OSError, ValueError):
-        items = []
-    by_symbol = {}
-    for item in [*extract_high_dividend_instruments(ROOT), *items]:
-        symbol = item.get("symbol", "")
-        if A_SHARE.fullmatch(symbol):
-            by_symbol.setdefault(symbol, {"symbol": symbol, "name": item["name"]})
-    return list(by_symbol.values())
+    return [item for item in dividend_candidates() if A_SHARE.fullmatch(item["symbol"])]
 
 
 class Conflict(ValueError):

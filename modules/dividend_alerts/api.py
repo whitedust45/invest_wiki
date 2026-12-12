@@ -6,8 +6,7 @@ import re
 import sqlite3
 from datetime import date, datetime, timedelta
 
-from modules.market_data.close import FEED_ERRORS, CloseMarket
-from modules.market_data.providers import SYNC_ENV_FILE, TushareProClient, read_env_file
+from modules.market_data.api import FEED_ERRORS, CloseMarket, close_market, read_env_file
 from .delivery import channels
 from .rules import Rule, evaluate
 from .runner import CHINA, CUTOFF, check
@@ -21,14 +20,11 @@ def configuration() -> dict:
                 "ALERT_SMTP_USER", "ALERT_SMTP_PASSWORD", "ALERT_SMTP_TO"):
         if key in os.environ:
             settings[key] = os.environ[key]
-    if not settings.get("TUSHARE_TOKEN"):
-        settings["TUSHARE_TOKEN"] = read_env_file(SYNC_ENV_FILE).get("TUSHARE_TOKEN")
     return settings
 
 
 def make_market(config: dict) -> CloseMarket:
-    token = config.get("TUSHARE_TOKEN")
-    return CloseMarket(tushare=TushareProClient(token) if token else None)
+    return close_market(config.get("TUSHARE_TOKEN"))
 
 
 def scheduled_check() -> dict:
