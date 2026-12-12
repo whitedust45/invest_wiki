@@ -19,7 +19,9 @@ class MarketDataStoreTests(unittest.TestCase):
     def connect(self) -> sqlite3.Connection:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        return store.connect_market_data_db(Path(tmp.name) / "market-data.db")
+        connection = store.connect_market_data_db(Path(tmp.name) / "market-data.db")
+        self.addCleanup(connection.close)
+        return connection
 
     def test_schema_creates_market_data_tables_without_foreign_keys(self) -> None:
         conn = self.connect()

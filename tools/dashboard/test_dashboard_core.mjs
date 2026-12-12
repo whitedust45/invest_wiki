@@ -503,4 +503,16 @@ assert.equal(syncStatus(sampleBackup, mutatedBackup), "conflict", "both sides wi
 assert.equal(syncStatus(emptyBackup, sampleBackup), "clean", "one-sided data is not a conflict");
 assert.equal(syncStatus(sampleBackup, emptyBackup), "clean", "one-sided data is not a conflict (reverse)");
 
+const localRequest = new Function("loadSyncAccessKey", `
+  ${extractFunction("localApiOptions")}
+  return localApiOptions;
+`)(() => "browser-key");
+const request = localRequest("/api/ledger", {method: "POST", headers: {"Content-Type": "application/json"}});
+assert.equal(request.headers["X-App-Key"], "browser-key");
+assert.equal(request.headers["Content-Type"], "application/json");
+assert.equal(request.redirect, "error");
+assert.equal(localRequest("/api/position-quotes").headers["X-App-Key"], "browser-key");
+assert.equal(localRequest("https://example.invalid/api/ledger").headers?.["X-App-Key"], undefined);
+assert.equal(localRequest("//example.invalid/api/ledger").headers?.["X-App-Key"], undefined);
+
 console.log("dashboard core tests passed");

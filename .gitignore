@@ -21,3 +21,12 @@ apps/dashboard/config/sync.local.json
 .superpowers/
 apps/dashboard/data/market-data.db
 apps/dashboard/data/market-data.db-*
+# 运行缓存、构建产物与本机私有配置
+**/__pycache__/
+*.py[cod]
+**/node_modules/
+**/.pytest_cache/
+**/.ruff_cache/
+**/target/
+**/.env.local
+**/.env

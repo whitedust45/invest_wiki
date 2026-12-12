@@ -12,9 +12,12 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sqlite3
+import tempfile
 import sys
 import urllib.parse
 import urllib.request
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -293,6 +296,35 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def save_projection(conn: sqlite3.Connection, path: Path, payload: dict, field: str) -> None:
+    """Publish a partial refresh without erasing other symbols or older sessions."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with conn:
+        # Serialize the read/merge/replace across concurrent refresh processes.
+        conn.execute("BEGIN IMMEDIATE")
+        previous = json.loads(path.read_text(encoding="utf-8"))[field] if path.exists() else {}
+        incoming = payload[field]
+        if field == "quotes":
+            for symbol, quote in incoming.items():
+                current = previous.get(symbol, {})
+                if str(quote.get("trade_time") or "") >= str(current.get("trade_time") or ""):
+                    previous[symbol] = quote
+        else:
+            for symbol, rows in incoming.items():
+                by_date = {item["date"]: item for item in previous.get(symbol, [])}
+                by_date.update({item["date"]: item for item in rows})
+                previous[symbol] = [by_date[day] for day in sorted(by_date)]
+        data = {**payload, field: previous}
+        temp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w", encoding="utf-8")
+        try:
+            with temp:
+                json.dump(data, temp, ensure_ascii=False, allow_nan=False, indent=2)
+                temp.write("\n")
+            Path(temp.name).replace(path)
+        finally:
+            Path(temp.name).unlink(missing_ok=True)
+
+
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     if not args.symbols:
@@ -300,67 +332,65 @@ def main(argv: list[str]) -> int:
         return 2
     payload = build_market_quotes_payload(args.symbols)
     quote_errors = dict(payload.get("errors") or {})
-    conn = connect_market_data_db()
-    run_id = start_sync_run(conn, "quote", args.symbols, {"output": args.output})
-    for quote in payload["quotes"].values():
-        upsert_quote_snapshot(conn, quote, run_id)
-    for symbol, error in quote_errors.items():
-        record_source_event(conn, run_id, "error", "warn", str(error), symbol=symbol, source="dashboard-market-data", api_name="quote")
-    finish_sync_run(
-        conn,
-        run_id,
-        "success" if not quote_errors else "partial",
-        {"quotes": len(payload["quotes"]), "errors": len(quote_errors)},
-    )
-    payload = export_position_quotes(conn, args.symbols)
-    payload["errors"] = quote_errors
-    output = Path(args.output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    write_projection_record(conn, "position-quotes", output, run_id, len(payload["quotes"]), {"symbols": args.symbols})
-    print(f"wrote {output} with {len(payload['quotes'])} quotes, {len(payload['errors'])} errors")
-    if args.history_days > 0:
-        history_payload = build_market_history_payload(args.symbols, args.history_days, args.end_date)
-        history_errors = dict(history_payload.get("errors") or {})
-        history_run_id = start_sync_run(
-            conn,
-            "history",
-            args.symbols,
-            {"history_days": args.history_days, "end_date": args.end_date, "history_output": args.history_output},
-        )
-        for symbol, rows in history_payload["histories"].items():
-            for row in rows:
-                upsert_daily_bar(conn, symbol, row, history_run_id, adjustment="qfq")
-        for symbol, error in history_errors.items():
-            record_source_event(conn, history_run_id, "error", "warn", str(error), symbol=symbol, source="dashboard-market-data", api_name="history")
+    with closing(connect_market_data_db()) as conn:
+        run_id = start_sync_run(conn, "quote", args.symbols, {"output": args.output})
+        for quote in payload["quotes"].values():
+            upsert_quote_snapshot(conn, quote, run_id)
+        for symbol, error in quote_errors.items():
+            record_source_event(conn, run_id, "error", "warn", str(error), symbol=symbol, source="dashboard-market-data", api_name="quote")
         finish_sync_run(
             conn,
-            history_run_id,
-            "success" if not history_errors else "partial",
-            {
-                "rows": sum(len(rows) for rows in history_payload["histories"].values()),
-                "errors": len(history_errors),
-            },
+            run_id,
+            "success" if not quote_errors else "partial",
+            {"quotes": len(payload["quotes"]), "errors": len(quote_errors)},
         )
-        history_payload = export_position_history(conn, args.symbols)
-        history_payload["errors"] = history_errors
-        history_output = Path(args.history_output)
-        history_output.parent.mkdir(parents=True, exist_ok=True)
-        history_output.write_text(json.dumps(history_payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        write_projection_record(
-            conn,
-            "position-history",
-            history_output,
-            history_run_id,
-            sum(len(rows) for rows in history_payload["histories"].values()),
-            {"symbols": args.symbols, "history_days": args.history_days, "end_date": args.end_date},
-        )
-        print(
-            f"wrote {history_output} with "
-            f"{sum(len(rows) for rows in history_payload['histories'].values())} rows, "
-            f"{len(history_payload['errors'])} errors"
-        )
-    return 0 if payload["quotes"] else 1
+        payload = export_position_quotes(conn, args.symbols)
+        payload["errors"] = quote_errors
+        output = Path(args.output)
+        save_projection(conn, output, payload, "quotes")
+        write_projection_record(conn, "position-quotes", output, run_id, len(payload["quotes"]), {"symbols": args.symbols})
+        print(f"wrote {output} with {len(payload['quotes'])} quotes, {len(payload['errors'])} errors")
+        if args.history_days > 0:
+            history_payload = build_market_history_payload(args.symbols, args.history_days, args.end_date)
+            history_errors = dict(history_payload.get("errors") or {})
+            history_run_id = start_sync_run(
+                conn,
+                "history",
+                args.symbols,
+                {"history_days": args.history_days, "end_date": args.end_date, "history_output": args.history_output},
+            )
+            for symbol, rows in history_payload["histories"].items():
+                for row in rows:
+                    upsert_daily_bar(conn, symbol, row, history_run_id, adjustment="qfq")
+            for symbol, error in history_errors.items():
+                record_source_event(conn, history_run_id, "error", "warn", str(error), symbol=symbol, source="dashboard-market-data", api_name="history")
+            finish_sync_run(
+                conn,
+                history_run_id,
+                "success" if not history_errors else "partial",
+                {
+                    "rows": sum(len(rows) for rows in history_payload["histories"].values()),
+                    "errors": len(history_errors),
+                },
+            )
+            history_payload = export_position_history(conn, args.symbols)
+            history_payload["errors"] = history_errors
+            history_output = Path(args.history_output)
+            save_projection(conn, history_output, history_payload, "histories")
+            write_projection_record(
+                conn,
+                "position-history",
+                history_output,
+                history_run_id,
+                sum(len(rows) for rows in history_payload["histories"].values()),
+                {"symbols": args.symbols, "history_days": args.history_days, "end_date": args.end_date},
+            )
+            print(
+                f"wrote {history_output} with "
+                f"{sum(len(rows) for rows in history_payload['histories'].values())} rows, "
+                f"{len(history_payload['errors'])} errors"
+            )
+        return 0 if payload["quotes"] else 1
 
 
 if __name__ == "__main__":

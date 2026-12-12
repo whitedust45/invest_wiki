@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import uuid
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -65,7 +66,7 @@ def read_projection(path: Path, default: dict[str, Any]) -> dict[str, Any]:
 def seed_wiki_instruments(instruments: list[dict[str, Any]]) -> None:
     if not instruments:
         return
-    with connect_market_data_db() as conn:
+    with closing(connect_market_data_db()) as conn, conn:
         for item in instruments:
             symbol = str(item.get("symbol") or "").strip()
             if not symbol:

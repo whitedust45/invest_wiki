@@ -16,6 +16,7 @@ import re
 import sys
 import urllib.parse
 import urllib.request
+from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -472,33 +473,33 @@ def main() -> int:
     args = parser.parse_args()
 
     payload = build_payload(args.history_dir, args.years, args.include_basis)
-    conn = connect_market_data_db()
-    run_id = start_sync_run(
-        conn,
-        "valuation",
-        [meta["code"] for meta in INDEXES.values()],
-        {"history_dir": str(args.history_dir), "years": args.years, "include_basis": args.include_basis},
-    )
-    import_valuation_payload(conn, payload, run_id)
-    finish_sync_run(
-        conn,
-        run_id,
-        "success",
-        {"indexes": len(payload["indexes"]), "include_basis": args.include_basis},
-    )
-    payload = export_ic_im_valuation(conn)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    write_projection_record(conn, "ic-im-valuation", args.output, run_id, len(payload["indexes"]), {"include_basis": args.include_basis})
-    print(f"wrote {args.output}")
-    for key, item in payload["indexes"].items():
-        pbp = item["pb_percentile"]
-        basis_count = len(((item.get("basis") or {}).get("contracts") or []))
-        print(
-            f"{key} {item['name']} PE={item['pe']} PB={item['pb']} "
-            f"PB_pct={pbp if pbp is not None else 'manual'} basis_contracts={basis_count}"
+    with closing(connect_market_data_db()) as conn:
+        run_id = start_sync_run(
+            conn,
+            "valuation",
+            [meta["code"] for meta in INDEXES.values()],
+            {"history_dir": str(args.history_dir), "years": args.years, "include_basis": args.include_basis},
         )
-    return 0
+        import_valuation_payload(conn, payload, run_id)
+        finish_sync_run(
+            conn,
+            run_id,
+            "success",
+            {"indexes": len(payload["indexes"]), "include_basis": args.include_basis},
+        )
+        payload = export_ic_im_valuation(conn)
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        write_projection_record(conn, "ic-im-valuation", args.output, run_id, len(payload["indexes"]), {"include_basis": args.include_basis})
+        print(f"wrote {args.output}")
+        for key, item in payload["indexes"].items():
+            pbp = item["pb_percentile"]
+            basis_count = len(((item.get("basis") or {}).get("contracts") or []))
+            print(
+                f"{key} {item['name']} PE={item['pe']} PB={item['pb']} "
+                f"PB_pct={pbp if pbp is not None else 'manual'} basis_contracts={basis_count}"
+            )
+        return 0
 
 
 if __name__ == "__main__":

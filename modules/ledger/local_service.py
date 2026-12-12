@@ -5,15 +5,14 @@ from __future__ import annotations
 
 import argparse
 import base64
-import concurrent.futures
 import json
+import re
 import sqlite3
 import subprocess
 import sys
-import threading
 import urllib.parse
 import urllib.request
-import uuid
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -25,6 +24,17 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
+from modules.market_data import api as market_api  # noqa: E402
+
+symbols_from_query = market_api.symbols_from_query
+position_quotes_command = market_api.position_quotes_command
+position_history_command = market_api.position_history_command
+load_wiki_tracked_instruments = market_api.load_wiki_tracked_instruments
+seed_wiki_market_instruments = market_api.seed_wiki_instruments
+refresh_wiki_market_data = market_api.refresh_wiki_market_data
+MarketDataJobRegistry = market_api.MarketDataJobRegistry
+
+
 ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = ROOT / "services" / "sync" / ".env"
 DASHBOARD_DIR = ROOT / "apps" / "dashboard"
@@ -33,7 +43,6 @@ POSITION_QUOTES_JSON = DASHBOARD_DIR / "data" / "position-quotes.json"
 POSITION_HISTORY_JSON = DASHBOARD_DIR / "data" / "position-history.json"
 LEDGER_DB = DASHBOARD_DIR / "data" / "ledger.db"
 UPDATE_IC_IM = ROOT / "modules" / "market_data" / "valuation.py"
-UPDATE_POSITION_QUOTES = ROOT / "modules" / "market_data" / "quotes.py"
 MAX_JSON_BYTES = 10 * 1024 * 1024
 DEFAULT_POSITION_SYMBOLS = [
     "000858",
@@ -90,19 +99,6 @@ def read_env(path: Path = ENV_FILE) -> dict[str, str]:
     return config
 
 
-def symbols_from_query(query: dict[str, list[str]], default: list[str] | None = None) -> list[str]:
-    raw_values: list[str] = []
-    raw_values.extend(query.get("symbols", []))
-    raw_values.extend(query.get("symbol", []))
-    symbols: list[str] = []
-    for raw in raw_values:
-        for part in str(raw).split(","):
-            symbol = part.strip()
-            if symbol and symbol not in symbols:
-                symbols.append(symbol)
-    return symbols or list(default or DEFAULT_POSITION_SYMBOLS)
-
-
 def bounded_int_from_query(query: dict[str, list[str]], key: str, default: int, minimum: int, maximum: int) -> int:
     try:
         value = int(query.get(key, [str(default)])[0])
@@ -111,191 +107,8 @@ def bounded_int_from_query(query: dict[str, list[str]], key: str, default: int, 
     return max(minimum, min(maximum, value))
 
 
-def position_quotes_command(symbols: list[str]) -> list[str]:
-    return [
-        sys.executable,
-        str(UPDATE_POSITION_QUOTES),
-        *symbols,
-        "--output",
-        str(POSITION_QUOTES_JSON),
-    ]
-
-
-def position_history_command(symbols: list[str], days: int, end_date: str = "") -> list[str]:
-    command = [
-        *position_quotes_command(symbols),
-        "--history-days",
-        str(days),
-        "--history-output",
-        str(POSITION_HISTORY_JSON),
-    ]
-    if end_date:
-        command.extend(["--end-date", end_date])
-    return command
-
-
-def load_wiki_tracked_instruments() -> list[dict[str, Any]]:
-    from modules.market_data.watchlist import load_wiki_tracked_instruments as load_items  # noqa: PLC0415
-
-    return load_items(ROOT)
-
-
 def load_wiki_tracked_symbols() -> list[str]:
     return [item["symbol"] for item in load_wiki_tracked_instruments()]
-
-
-def seed_wiki_market_instruments(instruments: list[dict[str, Any]]) -> None:
-    if not instruments:
-        return
-    from modules.market_data.store import connect_market_data_db, upsert_instrument  # noqa: PLC0415
-
-    with connect_market_data_db() as conn:
-        for item in instruments:
-            symbol = str(item.get("symbol") or "").strip()
-            if not symbol:
-                continue
-            upsert_instrument(
-                conn,
-                symbol,
-                item,
-                source=str(item.get("source_wiki_path") or item.get("source_wiki_id") or "wiki"),
-                track_scope=str(item.get("track_scope") or "wiki_watchlist"),
-            )
-
-
-def refresh_wiki_market_data(days: int = 520, end_date: str = "") -> dict[str, Any]:
-    instruments = load_wiki_tracked_instruments()
-    symbols = [item["symbol"] for item in instruments]
-    if not symbols:
-        return {"symbols": [], "quotes": 0, "history_rows": 0, "errors": {"watchlist": "no wiki instruments found"}}
-    seed_wiki_market_instruments(instruments)
-    completed = subprocess.run(
-        position_history_command(symbols, days=days, end_date=end_date),
-        cwd=ROOT,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    quotes_payload = read_json_file(POSITION_QUOTES_JSON, {"quotes": {}, "errors": {}})
-    history_payload = read_json_file(POSITION_HISTORY_JSON, {"histories": {}, "errors": {}})
-    result = {
-        "symbols": symbols,
-        "returncode": completed.returncode,
-        "quotes": len(quotes_payload.get("quotes") or {}),
-        "quote_errors": quotes_payload.get("errors") or {},
-        "history_rows": sum(len(rows) for rows in (history_payload.get("histories") or {}).values()),
-        "history_errors": history_payload.get("errors") or {},
-        "stdout": completed.stdout[-2000:],
-        "stderr": completed.stderr[-2000:],
-    }
-    if completed.returncode != 0:
-        raise RuntimeError(json.dumps(result, ensure_ascii=False))
-    return result
-
-
-class MarketDataJobRegistry:
-    def __init__(self, max_workers: int = 2, max_jobs: int = 200):
-        self.executor = concurrent.futures.ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="market-data")
-        self.lock = threading.Lock()
-        self.jobs: dict[str, dict[str, Any]] = {}
-        self.max_jobs = max(1, int(max_jobs))
-
-    def submit(self, job_type: str, func: Any, **params: Any) -> dict[str, Any]:
-        job_id = f"{job_type}-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}-{uuid.uuid4().hex[:12]}"
-        job = {
-            "id": job_id,
-            "type": job_type,
-            "status": "queued",
-            "created_at": utc_now(),
-            "started_at": None,
-            "finished_at": None,
-            "params": params,
-            "result": None,
-            "error": None,
-        }
-        with self.lock:
-            self.jobs[job_id] = job
-            self._prune_finished_jobs_locked()
-
-        def run_job() -> Any:
-            with self.lock:
-                self.jobs[job_id] = {**self.jobs[job_id], "status": "running", "started_at": utc_now()}
-            try:
-                result = func(**params)
-            except Exception as error:  # noqa: BLE001 - job errors are reported through status API
-                with self.lock:
-                    self.jobs[job_id] = {
-                        **self.jobs[job_id],
-                        "status": "failed",
-                        "finished_at": utc_now(),
-                        "error": str(error),
-                    }
-                    self._prune_finished_jobs_locked()
-                raise
-            with self.lock:
-                self.jobs[job_id] = {
-                    **self.jobs[job_id],
-                    "status": "success",
-                    "finished_at": utc_now(),
-                    "result": result,
-                }
-                self._prune_finished_jobs_locked()
-            return result
-
-        future = self.executor.submit(run_job)
-        with self.lock:
-            self.jobs[job_id]["future"] = future
-        return self.public_job(job_id)
-
-    def _prune_finished_jobs_locked(self) -> None:
-        if len(self.jobs) <= self.max_jobs:
-            return
-        removable = len(self.jobs) - self.max_jobs
-        for old_job_id, old_job in list(self.jobs.items()):
-            if removable <= 0:
-                break
-            if old_job.get("status") in {"success", "failed"}:
-                self.jobs.pop(old_job_id, None)
-                removable -= 1
-
-    def public_job(self, job_id: str) -> dict[str, Any]:
-        with self.lock:
-            job = dict(self.jobs[job_id])
-        job.pop("future", None)
-        return job
-
-    def get(self, job_id: str) -> dict[str, Any] | None:
-        with self.lock:
-            if job_id not in self.jobs:
-                return None
-        return self.public_job(job_id)
-
-    def wait(self, job_id: str, timeout: float | None = None) -> dict[str, Any]:
-        with self.lock:
-            future = self.jobs[job_id].get("future")
-        if future is not None:
-            try:
-                future.result(timeout=timeout)
-            except Exception:
-                pass
-        return self.public_job(job_id)
-
-    def shutdown(self) -> None:
-        self.executor.shutdown(wait=True)
-
-
-# The ledger is a consumer of the public market-data facade. These aliases keep
-# the HTTP composition root small while legacy implementation removal proceeds.
-from modules.market_data import api as market_api  # noqa: E402
-
-symbols_from_query = market_api.symbols_from_query
-position_quotes_command = market_api.position_quotes_command
-position_history_command = market_api.position_history_command
-load_wiki_tracked_instruments = market_api.load_wiki_tracked_instruments
-seed_wiki_market_instruments = market_api.seed_wiki_instruments
-refresh_wiki_market_data = market_api.refresh_wiki_market_data
-MarketDataJobRegistry = market_api.MarketDataJobRegistry
 
 
 @dataclass(frozen=True)
@@ -309,19 +122,19 @@ class SyncConfig:
     host: str
     port: int
 
+    @property
+    def sync_enabled(self) -> bool:
+        return all((self.api_base, self.owner, self.repo, self.branch, self.token))
+
     @classmethod
     def load(cls) -> "SyncConfig":
         env = read_env()
-        required = ["GITEE_API_BASE", "GITEE_OWNER", "GITEE_REPO", "GITEE_BRANCH", "GITEE_TOKEN"]
-        missing = [key for key in required if not env.get(key)]
-        if missing:
-            raise RuntimeError(f"missing required sync config: {', '.join(missing)}")
         return cls(
-            api_base=env.get("GITEE_API_BASE", "https://gitee.com/api/v5").rstrip("/"),
-            owner=env["GITEE_OWNER"],
-            repo=env["GITEE_REPO"],
-            branch=env.get("GITEE_BRANCH", "main"),
-            token=env["GITEE_TOKEN"],
+            api_base=env.get("GITEE_API_BASE", "").rstrip("/"),
+            owner=env.get("GITEE_OWNER", ""),
+            repo=env.get("GITEE_REPO", ""),
+            branch=env.get("GITEE_BRANCH", ""),
+            token=env.get("GITEE_TOKEN", ""),
             app_access_key=env.get("APP_ACCESS_KEY", ""),
             host=env.get("SYNC_HOST", "127.0.0.1"),
             port=int(env.get("SYNC_PORT", "8775")),
@@ -448,13 +261,13 @@ def ledger_snapshot_from_row(row: tuple | None) -> dict[str, Any] | None:
 
 
 def read_latest_ledger_snapshot() -> dict[str, Any] | None:
-    with connect_ledger_db() as conn:
+    with closing(connect_ledger_db()) as conn, conn:
         row = conn.execute("SELECT id, created_at, payload_json FROM snapshots ORDER BY id DESC LIMIT 1").fetchone()
     return ledger_snapshot_from_row(row)
 
 
 def read_ledger_snapshot(snapshot_id: int) -> dict[str, Any] | None:
-    with connect_ledger_db() as conn:
+    with closing(connect_ledger_db()) as conn, conn:
         row = conn.execute(
             "SELECT id, created_at, payload_json FROM snapshots WHERE id = ?",
             (snapshot_id,),
@@ -463,7 +276,7 @@ def read_ledger_snapshot(snapshot_id: int) -> dict[str, Any] | None:
 
 
 def list_ledger_snapshots(limit: int) -> list[dict[str, Any]]:
-    with connect_ledger_db() as conn:
+    with closing(connect_ledger_db()) as conn, conn:
         rows = conn.execute(
             "SELECT id, created_at, payload_json FROM snapshots ORDER BY id DESC LIMIT ?",
             (limit,),
@@ -480,18 +293,18 @@ def validate_ledger_payload(payload: object) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("ledger payload must be an object")
     entries = payload.get("entries")
-    settings = payload.get("settings")
-    if entries is not None and not isinstance(entries, list):
-        raise ValueError("ledger.entries must be a list")
-    if settings is not None and not isinstance(settings, dict):
+    settings = payload.get("settings", {})
+    if not isinstance(entries, list) or any(not isinstance(item, dict) for item in entries):
+        raise ValueError("ledger.entries must be a list of objects")
+    if not isinstance(settings, dict):
         raise ValueError("ledger.settings must be an object")
-    return {"entries": entries if isinstance(entries, list) else [], "settings": settings if isinstance(settings, dict) else {}}
+    return {"entries": entries, "settings": settings}
 
 
 def write_ledger_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     created_at = utc_now()
     payload_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    with connect_ledger_db() as conn:
+    with closing(connect_ledger_db()) as conn, conn:
         cursor = conn.execute(
             "INSERT INTO snapshots (created_at, payload_json) VALUES (?, ?)",
             (created_at, payload_json),
@@ -559,23 +372,78 @@ class SyncHandler(SimpleHTTPRequestHandler):
     config: SyncConfig
     market_jobs = MarketDataJobRegistry(max_workers=2)
 
+    # Static requests include HEAD. Files are explicitly public, never entire directories.
+    PUBLIC_ASSETS = frozenset({
+        "index.html", "index-desktop.html", "app.js", "styles.css", "styles.desktop.css",
+        "data/position-quotes.json", "data/position-history.json", "data/ic-im-valuation.json",
+        "data/dividend-watchlist-defaults.json",
+    })
+
+    def send_head(self):
+        path = self.path.split("?", 1)[0]
+        if path in {"/", "/apps/dashboard", "/apps/dashboard/"}:
+            mobile = "Mobile" in self.headers.get("User-Agent", "")
+            self.send_response(HTTPStatus.FOUND)
+            self.send_header("Location", "/apps/dashboard/" + ("index.html" if mobile else "index-desktop.html"))
+            self.end_headers()
+            return None
+        prefix = "/apps/dashboard/"
+        relative = path.removeprefix(prefix)
+        if (not path.startswith(prefix) or relative not in self.PUBLIC_ASSETS
+                or not (DASHBOARD_DIR / relative).resolve().is_relative_to(DASHBOARD_DIR.resolve())):
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return None
+        return super().send_head()
+
     def translate_path(self, path: str) -> str:
         self.directory = str(ROOT)
         return super().translate_path(path)
 
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-App-Key")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         super().end_headers()
 
     def do_OPTIONS(self) -> None:  # noqa: N802
         self.send_response(HTTPStatus.NO_CONTENT)
         self.end_headers()
 
+    def allow_api(self, path: str) -> bool:
+        if not path.startswith("/api/"):
+            return True
+        host = self.headers.get("Host", "").lower()
+        origin = self.headers.get("Origin", "").lower()
+        is_local = host.split(":", 1)[0] in {"127.0.0.1", "localhost"} or host.startswith("[::1]:")
+        if (not host or (not is_local and not self.config.app_access_key)
+                or (origin and origin not in {f"http://{host}", f"https://{host}"})
+                or self.headers.get("Sec-Fetch-Site") == "cross-site"):
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "仅允许同源访问"})
+            return False
+        if path != "/api/sync/health" and not self.require_app_key_if_configured():
+            return False
+        if path in {"/api/position-quotes", "/api/position-history", "/api/market-data/refresh-wiki"}:
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            symbols = symbols_from_query(query)
+            try:
+                if len(symbols) > 200 or any(not re.fullmatch(r"[A-Za-z0-9^][A-Za-z0-9.^_-]{0,23}", item) for item in symbols):
+                    raise ValueError("标的代码格式或数量无效")
+                for end in query.get("end_date", []) + query.get("endDate", []):
+                    datetime.strptime(end, "%Y-%m-%d")
+            except ValueError:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "标的代码或结束日期无效"})
+                return False
+        if path.startswith("/api/sync/") and path != "/api/sync/health" and not self.config.sync_enabled:
+            self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": "未配置 Gitee，已启用本地模式"})
+            return False
+        return True
+
     def do_GET(self) -> None:  # noqa: N802
         path = urllib.parse.urlsplit(self.path).path
+        if not self.allow_api(path):
+            return
         if path == "/api/market-data/watchlist":
             self.handle_market_data_watchlist()
             return
@@ -613,6 +481,8 @@ class SyncHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = urllib.parse.urlsplit(self.path).path
+        if not self.allow_api(path):
+            return
         if path == "/api/market-data/refresh-wiki":
             self.handle_market_data_refresh_wiki()
             return
@@ -692,8 +562,6 @@ class SyncHandler(SimpleHTTPRequestHandler):
         self.send_json(HTTPStatus.OK, read_json_file(VALUATION_JSON, {"ok": False, "error": "valuation json missing"}))
 
     def handle_market_data_watchlist(self) -> None:
-        if not self.require_app_key_if_configured():
-            return
         try:
             instruments = load_wiki_tracked_instruments()
         except Exception as error:  # noqa: BLE001 - return parse errors to local caller
@@ -702,8 +570,6 @@ class SyncHandler(SimpleHTTPRequestHandler):
         self.send_json(HTTPStatus.OK, {"ok": True, "count": len(instruments), "instruments": instruments})
 
     def handle_market_data_refresh_wiki(self) -> None:
-        if not self.require_app_key_if_configured():
-            return
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
         days = bounded_int_from_query(query, "days", 520, 5, 2500)
         end_date = (query.get("end_date") or query.get("endDate") or [""])[0]
@@ -711,8 +577,6 @@ class SyncHandler(SimpleHTTPRequestHandler):
         self.send_json(HTTPStatus.ACCEPTED, {"ok": True, "job": job})
 
     def handle_market_data_job_get(self, job_id: str) -> None:
-        if not self.require_app_key_if_configured():
-            return
         job = self.market_jobs.get(job_id)
         if not job:
             self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "job not found"})
@@ -721,7 +585,7 @@ class SyncHandler(SimpleHTTPRequestHandler):
 
     def handle_position_quotes(self) -> None:
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-        symbols = symbols_from_query(query)
+        symbols = symbols_from_query(query, DEFAULT_POSITION_SYMBOLS)
         try:
             completed = subprocess.run(
                 position_quotes_command(symbols),
@@ -749,7 +613,7 @@ class SyncHandler(SimpleHTTPRequestHandler):
 
     def handle_position_history(self) -> None:
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-        symbols = symbols_from_query(query)
+        symbols = symbols_from_query(query, DEFAULT_POSITION_SYMBOLS)
         days = bounded_int_from_query(query, "days", 520, 5, 2500)
         end_date = (query.get("end_date") or query.get("endDate") or [""])[0]
         try:
@@ -825,6 +689,7 @@ class SyncHandler(SimpleHTTPRequestHandler):
             {
                 "ok": True,
                 "service": "invest-wiki-sync",
+                "sync_enabled": self.config.sync_enabled,
                 "time": utc_now(),
                 "gitee": {"owner": self.config.owner, "repo": self.config.repo, "branch": self.config.branch, "token_configured": bool(self.config.token)},
                 "app_access_key_configured": bool(self.config.app_access_key),
@@ -915,9 +780,13 @@ def main(argv: list[str]) -> int:
     if args.port:
         config = SyncConfig(**{**config.__dict__, "port": args.port})
     if args.init_gitee:
+        if not config.sync_enabled:
+            raise SystemExit("尚未配置 Gitee 同步，未写入远端。")
         result = init_gitee_data(GiteeClient(config))
         print(json.dumps({"ok": True, "initialized": result}, ensure_ascii=False, indent=2))
         return 0
+    if config.host not in {"127.0.0.1", "localhost", "::1"} and not config.app_access_key:
+        raise SystemExit("非本机监听需要配置 APP_ACCESS_KEY。")
     SyncHandler.config = config
     server = ThreadingHTTPServer((config.host, config.port), SyncHandler)
     print(f"Serving dashboard + sync API on http://{config.host}:{config.port}/apps/dashboard/index.html")

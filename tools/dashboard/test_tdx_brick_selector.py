@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import math
+import tempfile
 import sys
 import unittest
 from pathlib import Path
@@ -407,10 +408,11 @@ class TdxBrickSelectorTests(unittest.TestCase):
         self.assertEqual(diagnostics["errors"], [])
 
     def test_preflight_falls_back_to_latest_trading_date_on_weekend(self) -> None:
-        args = selector.parse_args(["--concept-limit", "2"])
-
-        with patch.object(selector, "_current_date", return_value="2026-07-11"):
-            payload = selector.build_preflight_payload(args, FakeTq())
+        # Keep the offline fixture independent of any installed TDX board list.
+        with tempfile.TemporaryDirectory() as empty_tdx:
+            args = selector.parse_args(["--concept-limit", "2", "--tdx-path", empty_tdx])
+            with patch.object(selector, "_current_date", return_value="2026-07-11"):
+                payload = selector.build_preflight_payload(args, FakeTq())
 
         self.assertTrue(payload["ready"])
         self.assertEqual(payload["reason"], "ready")

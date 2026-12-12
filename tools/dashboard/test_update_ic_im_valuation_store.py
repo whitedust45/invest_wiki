@@ -7,6 +7,7 @@ import json
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -72,7 +73,7 @@ class UpdateIcImValuationStoreTests(unittest.TestCase):
             self.assertEqual(set(payload.keys()), {"schema_version", "generated_at", "source", "strategy_rule", "trade_date", "indexes"})
             self.assertEqual(payload["indexes"]["IC"]["pb_percentile"], 70.0)
             self.assertEqual(payload["indexes"]["IC"]["basis"]["contracts"][0]["contract"], "IC2607")
-            with store.connect_market_data_db(db_path) as conn:
+            with closing(store.connect_market_data_db(db_path)) as conn:
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM daily_metrics").fetchone()[0], 2)
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM derived_indicators").fetchone()[0], 2)
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM basis_snapshots").fetchone()[0], 1)

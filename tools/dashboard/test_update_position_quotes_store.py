@@ -7,6 +7,7 @@ import json
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,6 +19,29 @@ from modules.market_data import store  # noqa: E402
 
 
 class UpdatePositionQuotesStoreTests(unittest.TestCase):
+    def test_refresh_preserves_unrequested_symbols_and_unavailable_dates(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        quotes, history = root / "quotes.json", root / "history.json"
+        kept = {"trade_time": "2026-07-03 15:00:00", "price": 8.12}
+        quotes.write_text(json.dumps({"quotes": {"600000": kept, "000001": kept}}))
+        history.write_text(json.dumps({"histories": {"000001": [{"date": "2026-07-02", "close": 8.11}]}}))
+        self.enterContext(patch.object(script, "connect_market_data_db",
+                                      side_effect=lambda: store.connect_market_data_db(root / "cache.db")))
+        self.enterContext(patch.object(script, "build_market_quotes_payload", return_value={
+            "quotes": {"000001": {"symbol": "000001", "trade_time": "2026-07-02", "price": 7.2}},
+            "errors": {"600000": "offline"},
+        }))
+        self.enterContext(patch.object(script, "build_market_history_payload", return_value={
+            "histories": {"000001": [{"date": "2026-07-03", "close": 8.12}]},
+        }))
+        self.assertEqual(script.main(["000001", "--output", str(quotes), "--history-days", "1",
+                                      "--history-output", str(history)]), 0)
+        result = json.loads(quotes.read_text(encoding="utf-8"))
+        self.assertEqual(result["quotes"], {"000001": kept, "600000": kept})
+        self.assertEqual(result["errors"]["600000"], "offline")
+        bars = json.loads(history.read_text(encoding="utf-8"))["histories"]["000001"]
+        self.assertEqual([bar["close"] for bar in bars], [8.11, 8.12])
+
     def test_main_writes_sqlite_store_and_exports_existing_json_shapes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -72,7 +96,7 @@ class UpdatePositionQuotesStoreTests(unittest.TestCase):
             self.assertEqual(history["histories"]["000001"][0]["close"], 12.34)
             self.assertEqual(history["errors"], {"600000": "history unavailable"})
 
-            with store.connect_market_data_db(db_path) as conn:
+            with closing(store.connect_market_data_db(db_path)) as conn:
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM quote_snapshots").fetchone()[0], 1)
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM daily_bars").fetchone()[0], 1)
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM source_events").fetchone()[0], 2)

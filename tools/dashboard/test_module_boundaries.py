@@ -30,7 +30,12 @@ class ModuleBoundaryTests(unittest.TestCase):
     def test_short_term_registry_exposes_brick_as_a_plugin(self) -> None:
         from modules.short_term.registry import available_strategies
 
-        self.assertEqual([strategy.strategy_id for strategy in available_strategies()], ["brick"])
+        from modules.short_term.strategies import brick, tail
+
+        strategies = available_strategies()
+        self.assertEqual([strategy.strategy_id for strategy in strategies], ["brick", "tail"])
+        self.assertIs(strategies[0].run, brick.main)
+        self.assertIs(strategies[1].run, tail.main)
 
     def test_dashboard_uses_the_current_local_service_port(self) -> None:
         source = (ROOT / "apps" / "dashboard" / "app.js").read_text(encoding="utf-8")

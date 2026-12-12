@@ -607,11 +607,22 @@ function localLedgerStorageEmpty() {
   return !localStorage.getItem(ledgerKey) && !localStorage.getItem(legacyStorageKey);
 }
 
+function localApiOptions(path, options) {
+  const request = options || {};
+  if (!path.startsWith("/api/")) return request;
+  const key = loadSyncAccessKey();
+  return {
+    ...request,
+    redirect: "error",
+    headers: { ...(key ? { "X-App-Key": key } : {}), ...request.headers }
+  };
+}
+
 async function fetchWithTimeout(url, options = {}, timeoutMs = 1200) {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { ...options, signal: controller.signal });
+    return await fetch(url, { ...localApiOptions(url, options), signal: controller.signal });
   } finally {
     window.clearTimeout(timer);
   }
@@ -5000,7 +5011,7 @@ async function loadLocalPositionQuotes(options = {}) {
   let lastError = null;
   for (const item of sources) {
     try {
-      const response = await fetch(item.url);
+      const response = await fetch(item.url, localApiOptions(item.url));
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return await response.json();
     } catch (error) {
@@ -5145,7 +5156,8 @@ async function loadPositionHistoryFromService(symbols, options = {}) {
     days,
     end_date: options.endDate || options.end_date || ""
   });
-  const response = await fetch(`/api/position-history?${query ? `${query}&` : ""}ts=${Date.now()}`);
+  const url = `/api/position-history?${query ? `${query}&` : ""}ts=${Date.now()}`;
+  const response = await fetch(url, localApiOptions(url));
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
@@ -6034,7 +6046,7 @@ async function loadValuationJson(options = {}) {
   let lastError = null;
   for (const item of sources) {
     try {
-      const response = await fetch(item.url);
+      const response = await fetch(item.url, localApiOptions(item.url));
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       if (!applyValuation(await response.json(), { render: options.render !== false, source: item.source, silent: options.silent })) return false;
       if (!options.silent) showToast(item.source === "api" ? "估值已自动刷新" : "估值 JSON 已读取", "success");
