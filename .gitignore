@@ -15,3 +15,18 @@ apps/dashboard/data/ledger.db-*
 # 本地同步服务密钥与本机覆盖配置
 services/sync/.env
 apps/dashboard/config/sync.local.json
+
+# Agent 隔离工作目录
+.worktrees/
+.superpowers/
+apps/dashboard/data/market-data.db
+apps/dashboard/data/market-data.db-*
+# 运行缓存、构建产物与本机私有配置
+**/__pycache__/
+*.py[cod]
+**/node_modules/
+**/.pytest_cache/
+**/.ruff_cache/
+**/target/
+**/.env.local
+**/.env

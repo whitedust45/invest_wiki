@@ -3,7 +3,7 @@
 推荐用带本地 API 的服务启动页面：
 
 ```bash
-python3 services/sync/src/main.py
+python3 modules/ledger/local_service.py
 ```
 
 然后访问：
@@ -24,6 +24,11 @@ http://127.0.0.1:8775/apps/dashboard/index.html
 
 ```text
 /api/ic-im-valuation
+/api/position-quotes
+/api/position-history
+/api/market-data/watchlist
+/api/market-data/refresh-wiki
+/api/market-data/jobs/<job_id>
 /api/ledger
 /api/ledger/backups
 /api/sync/health
@@ -31,9 +36,40 @@ http://127.0.0.1:8775/apps/dashboard/index.html
 /api/sync/data/dashboardState
 ```
 
-页面打开时会优先请求这个本地 API，实时运行 `tools/dashboard/update_ic_im_valuation.py` 更新 IC/IM 估值与贴水，并写回 `apps/dashboard/data/ic-im-valuation.json`。如果本地 API 不可用，页面会回退读取已有 JSON。
+页面打开时会优先请求这个本地 API，实时运行 `modules/market_data/valuation.py` 更新 IC/IM 估值与贴水，并写回 `apps/dashboard/data/ic-im-valuation.json`。如果本地 API 不可用，页面会回退读取已有 JSON。
 
-`/api/ledger` 是统一本地服务保留的 SQLite 镜像备份接口：页面仍以浏览器 `localStorage` 为主存；只有通过 `python3 services/sync/src/main.py` 打开时，保存账本后才会异步追加一份快照到：
+“刷新市场数据”按钮会提交后台任务到 `/api/market-data/refresh-wiki`，由 Python 本地服务异步刷新 wiki 中优秀公司/观察池 A 股标的的报价和历史行情，再通过 `/api/market-data/jobs/<job_id>` 轮询结果。长耗时抓取不阻塞浏览器交互，任务成功后页面重新读取 `position-quotes.json`、`position-history.json` 和 `ic-im-valuation.json`。
+
+如果 `services/sync/.env` 配置了 `APP_ACCESS_KEY`，`/api/market-data/*` 接口也会要求同一个访问密钥；页面会优先使用浏览器里保存的云同步访问密钥，遇到 401 时提示输入。
+
+`/api/market-data/watchlist` 会从以下 wiki 页面自动抽取 A 股标的：
+
+```text
+knowledge/wiki/portfolios/a-share-good-companies-list.md
+knowledge/wiki/portfolios/high-dividend-cashflow-watchlist.md
+```
+
+A 股 / ETF 数据优先走 Tushare Pro；Token 统一写在 `services/sync/.env`：
+
+```text
+TUSHARE_TOKEN=你的 Tushare Token
+```
+
+实现不强制新增 Python 依赖：若本地安装了官方 `tushare` SDK，会优先通过 SDK 调用；若未安装 SDK，则直接 POST 官方 Tushare Pro HTTP API。若 Tushare 临时不可用，持仓价格和历史行情仍按原有免费源兜底。
+
+市场数据长期事实库写入：
+
+```text
+apps/dashboard/data/market-data.db
+```
+
+`position-quotes.json`、`position-history.json`、`ic-im-valuation.json` 仍保留原 schema，作为从 SQLite 导出的前端投影层。SQLite 表关系设计见：
+
+```text
+docs/designs/market-data-sqlite-schema.md
+```
+
+`/api/ledger` 是统一本地服务保留的 SQLite 镜像备份接口：页面仍以浏览器 `localStorage` 为主存；只有通过 `python3 modules/ledger/local_service.py` 打开时，保存账本后才会异步追加一份快照到：
 
 ```text
 apps/dashboard/data/ledger.db
@@ -68,7 +104,7 @@ node tools/dashboard/test_dashboard_core.mjs
 运行以下命令更新前端读取的 JSON：
 
 ```bash
-python3 tools/dashboard/update_ic_im_valuation.py
+python3 modules/market_data/valuation.py
 ```
 
 默认输出：
@@ -79,12 +115,12 @@ apps/dashboard/data/ic-im-valuation.json
 
 口径：
 
-- 当前 PE / PB：中证指数官网 `data-service/indexValuation`
-- 当前 PB 兜底：若中证官网当前 PB 缺失，脚本会尝试读取东方财富 `push2` 行情字段 `f167/f152`
+- 当前 PE / PB：优先 Tushare Pro `index_dailybasic`
+- 当前 PE / PB 兜底：若 Tushare 或对应字段缺失，脚本会回退中证指数官网 `data-service/indexValuation`，再尝试东方财富 `push2` 行情字段 `f167/f152`
   - 这是 best-effort 兜底；如果东方财富接口断连或返回空值，脚本不中断
   - 东方财富只用于当前 PB/PE 展示兜底，不用于 PB 历史分位
-- PE 历史分位：中证指数官网 `perf/indexCsiDsPe`
-- PB 历史分位：仅在本地提供 PB 历史 CSV 时计算
+- PE 历史分位：优先 Tushare Pro `index_dailybasic` 历史 PE；缺失时回退中证指数官网 `perf/indexCsiDsPe`
+- PB 历史分位：优先 Tushare Pro `index_dailybasic` 历史 PB；缺失时回退本地 PB 历史 CSV
 - IC/IM 贴水：`xags.stephenslab.top/basis/` 页面使用的公开代理接口
   - 合约列表：`/api/proxy/contracts?node=zzgz_qh`、`/api/proxy/contracts?node=im_qh`
   - 期货行情：`/api/proxy/sina?list=...`
@@ -108,7 +144,7 @@ CSV 至少需要一列 `pb` 或 `pb_lf`。如果没有 PB 历史 CSV，页面只
 默认会抓取贴水数据。若只想更新估值、不抓贴水，可运行：
 
 ```bash
-python3 tools/dashboard/update_ic_im_valuation.py --no-include-basis
+python3 modules/market_data/valuation.py --no-include-basis
 ```
 
 # 持仓价格数据
@@ -116,7 +152,7 @@ python3 tools/dashboard/update_ic_im_valuation.py --no-include-basis
 运行以下命令生成前端读取的价格 JSON：
 
 ```bash
-python3 tools/dashboard/update_position_quotes.py 000858 000568 600887 600153 600036 002818 002091 601668 600177 600873 601318 600938 600941 601225 000651 600690 512890 520890 159569 159545 513630 159117 QQQ QLD SPY
+python3 modules/market_data/quotes.py 000858 000568 600887 600153 600036 002818 002091 601668 600177 600873 601318 600938 600941 601225 000651 600690 512890 520890 159569 159545 513630 159117 QQQ QLD SPY
 ```
 
 默认输出：
@@ -127,10 +163,12 @@ apps/dashboard/data/position-quotes.json
 
 口径：
 
-- 数据源参考 `mpquant/Ashare` 的实用分层思路
-- A 股主源：新浪 A 股行情 `hq.sinajs.cn`
-- A 股备用源：腾讯行情 `qt.gtimg.cn`
+- A 股 / ETF 主源：Tushare Pro 官方 HTTP API
+  - 股票日线：`daily` + `adj_factor` 生成前复权价格
+  - ETF / 场内基金日线：`fund_daily`
+- A 股 / ETF 兜底源：新浪 A 股行情 `hq.sinajs.cn`、腾讯行情 `qt.gtimg.cn`
 - 美股：Yahoo chart 最新日收盘价，并用 USD/CNY 折算为人民币元
+- 本地服务 API：`GET /api/position-quotes?symbols=000858,QQQ`
 - 页面读取该 JSON 后，只更新持仓估值层的 `当前价格 / 数据来源 / 更新时间`
 - 若持仓估值里已经手工填写了 `当前市值`，手工市值仍保持最高优先级，不会被价格同步覆盖
 - QQQ / QLD 等普通美股 ETF 可通过本地 JSON 同步人民币折算价；期权权利金、期货保证金等仍建议继续手工填写当前市值
@@ -144,7 +182,7 @@ apps/dashboard/data/position-quotes.json
 如果需要同时生成 A 股日收盘价历史 JSON：
 
 ```bash
-python3 tools/dashboard/update_position_quotes.py 000568 000858 --history-days 260
+python3 modules/market_data/quotes.py 000568 000858 --history-days 260
 ```
 
 默认历史输出：
@@ -155,7 +193,7 @@ apps/dashboard/data/position-history.json
 
 网页端的收益率曲线会在打开时自动补齐缺失日期：
 
-- A 股 / ETF：优先合并本地 `position-history.json` 历史数据，再用腾讯日线 `appstock/app/fqkline/get` 的前复权日收盘价覆盖同日记录
+- A 股 / ETF：通过“刷新市场数据”或 `GET /api/position-history?symbols=000568,000858&days=260` 更新 `position-history.json`；页面用腾讯日线 `appstock/app/fqkline/get` 补缺，再以本地历史数据覆盖同日记录，保证 Tushare / 本地 JSON 是优先口径
 - 关注列表补充数据：缺少腾讯日线历史的标的，会先用 `watchlist-data/20260626/watchlist-quotes.json` 的 2026-06-26 单日收盘快照补一条记录；已有同日腾讯日线的不覆盖
 - 现金 / 类现金 / 债券：按流水日期推导余额
 - 暂未自动取价的资产：沿用上一条可用估值

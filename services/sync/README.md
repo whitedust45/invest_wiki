@@ -1,6 +1,6 @@
 # Sync Service
 
-`services/sync` 是后续用于多端数据一致性的轻量同步服务。
+`services/sync` 是兼容入口；账本与同步服务的真实实现位于 `modules/ledger/local_service.py`。
 
 目标架构：
 
@@ -18,14 +18,16 @@
 - 数据仍以 JSON 文件为主，不引入数据库
 - 本地原型和公网部署使用同一组 API
 
-本地配置从 `.env` 读取，字段示例见 `.env.example`。
+本地模式默认监听 127.0.0.1。无需 Gitee 凭据即可使用本地网页与 SQLite 备份。可选的云同步配置从 `services/sync/.env` 读取，字段示例见 `.env.example`。健康检查的 `sync_enabled` 会标明是否具备连接 Gitee 的配置。
+
+服务只提供明确列出的页面、脚本、样式与公开行情文件。配置密钥后，除健康检查外的 API 均要求 `X-App-Key` 或 Bearer 认证。请从同一地址访问页面和 API，跨站请求会被拒绝。向局域网开放监听前必须先配置 APP_ACCESS_KEY，保持服务仅供本人使用。
 
 ## 本地运行
 
 在项目根目录运行：
 
 ```bash
-python3 services/sync/src/main.py
+python3 modules/ledger/local_service.py
 ```
 
 然后访问：
@@ -38,7 +40,7 @@ http://127.0.0.1:8775/apps/dashboard/index-desktop.html
 初始化或刷新 Gitee 数据仓库基础 JSON：
 
 ```bash
-python3 services/sync/src/main.py --init-gitee
+python3 modules/ledger/local_service.py --init-gitee
 ```
 
 当前同步 API：
@@ -51,7 +53,7 @@ GET  /api/sync/data/{domain}
 POST /api/sync/data/{domain}
 ```
 
-其中 `/api/sync/data*` 需要请求头：
+只有显式配置密钥后才可读写云端数据。云端数据接口使用以下请求头。
 
 ```text
 X-App-Key: <APP_ACCESS_KEY>

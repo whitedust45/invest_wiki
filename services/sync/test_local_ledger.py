@@ -1,0 +1,99 @@
+"""HTTP contract of the local, single-user ledger. Real accounts are never used."""
+from __future__ import annotations
+
+import json
+import tempfile
+import threading
+import unittest
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+from modules.ledger import local_service as ledger
+
+
+class LocalLedgerTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(ledger, "LEDGER_DB", root / "ledger.db"))
+        self.enterContext(patch.object(ledger, "read_env", return_value={}))
+        self.enterContext(patch.object(ledger, "refresh_wiki_market_data", return_value={}))
+
+        class Handler(ledger.SyncHandler):
+            def log_message(self, *args):
+                pass
+
+        self.handler = Handler
+        Handler.config = ledger.SyncConfig.load()
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(self.server.server_close)
+        thread = threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(self.server.shutdown)
+
+    def request(self, path, method="GET", body=None, **headers):
+        connection = HTTPConnection(*self.server.server_address, timeout=4)
+        self.addCleanup(connection.close)
+        content = None if body is None else json.dumps(body)
+        if content is not None:
+            headers.setdefault("Content-Type", "application/json")
+        connection.request(method, path, body=content, headers=headers)
+        response = connection.getresponse()
+        return response.status, dict(response.getheaders()), response.read()
+
+    def test_offline_local_mode_keeps_backups_and_explicitly_disables_cloud(self):
+        self.assertEqual(self.handler.config.host, "127.0.0.1")
+        status, _, data = self.request("/api/sync/health")
+        self.assertEqual(status, 200)
+        self.assertFalse(json.loads(data)["sync_enabled"])
+        self.assertEqual(self.request("/api/sync/status")[0], 503)
+        self.assertEqual(self.request("/api/sync/data/dashboardState", "POST", {})[0], 503)
+        sample = {"entries": [{"id": "test", "amountCents": 123}], "settings": {"currency": "CNY"}}
+        self.assertEqual(self.request("/api/ledger", "POST", sample)[0], 200)
+        result = json.loads(self.request("/api/ledger")[2])
+        self.assertEqual(result["snapshot"]["ledger"], sample)
+        self.assertEqual(len(json.loads(self.request("/api/ledger/backups")[2])["backups"]), 1)
+    def test_public_static_files_exclude_project_sources_and_all_private_state(self):
+        for path in ("/apps/dashboard/index-desktop.html", "/apps/dashboard/index.html",
+                     "/apps/dashboard/app.js", "/apps/dashboard/data/position-quotes.json"):
+            with self.subTest(path=path):
+                self.assertEqual(self.request(path)[0], 200)
+        for path in ("/AGENTS.md", "/.git/config", "/services/sync/.env", "/knowledge/raw/",
+                     "/apps/dashboard/data/README.md", "/apps/dashboard/data/ledger.db",
+                     "/apps/dashboard/../..%2fAGENTS.md", "/apps/dashboard/config/sync.local.json"):
+            for method in ("GET", "HEAD"):
+                with self.subTest(path=path, method=method):
+                    self.assertEqual(self.request(path, method)[0], 404)
+        self.assertEqual(self.request("/")[0], 302)
+    def test_cross_origin_or_unauthenticated_requests_cannot_read_or_change_snapshots(self):
+        url = "/api/ledger"
+        status, headers, _ = self.request(url)
+        self.assertEqual(status, 200)
+        self.assertNotIn("Access-Control-Allow-Origin", headers)
+        for header in ({"Origin": "https://example.invalid"}, {"Origin": "null"},
+                       {"Host": "example.invalid"}, {"Sec-Fetch-Site": "cross-site"}):
+            self.assertEqual(self.request(url, "POST", {"entries": []}, **header)[0], 403)
+        self.assertTrue(json.loads(self.request(url)[2])["empty"])
+        self.handler.config = ledger.SyncConfig("", "", "", "", "", "local-key", "127.0.0.1", 8775)
+        for path in [url, url + "/backups", "/api/market-data/watchlist"]:
+            self.assertEqual(self.request(path)[0], 401)
+        auth = {"X-App-Key": "local-key", "Origin": f"http://127.0.0.1:{self.server.server_port}"}
+        self.assertEqual(self.request(url, "POST", {"entries": [], "settings": {}}, **auth)[0], 200)
+        self.assertFalse(json.loads(self.request(url, **auth)[2])["empty"])
+    def test_invalid_mirror_cannot_shadow_the_last_good_backup(self):
+        sample = {"entries": [{"id": "kept"}], "settings": {}}
+        self.assertEqual(self.request("/api/ledger", "POST", sample)[0], 200)
+        for body in ({}, {"entries": None}, {"entries": [None]}, {"entries": [], "settings": []}):
+            with self.subTest(body=body):
+                self.assertEqual(self.request("/api/ledger", "POST", body)[0], 400)
+        self.assertEqual(json.loads(self.request("/api/ledger")[2])["snapshot"]["ledger"], sample)
+    def test_only_valid_market_symbols_can_be_forwarded_to_quote_tools(self):
+        for path in ("/api/position-quotes?symbol=-invalid", "/api/position-history?symbol=bad%20name",
+                     "/api/position-history?symbol=600036&end_date=not-a-date",
+                     "/api/market-data/refresh-wiki?end_date=2026-02-30"):
+            with self.subTest(path=path):
+                method = "POST" if "refresh-wiki" in path else "GET"
+                with patch.object(ledger.subprocess, "run", return_value=ledger.subprocess.CompletedProcess([], 0)):
+                    self.assertEqual(self.request(path, method)[0], 400)

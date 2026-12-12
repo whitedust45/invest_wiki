@@ -9,10 +9,13 @@ status: active
 version: 2026-07-05
 supersedes: []
 superseded_by: []
-see_also: [fcf, dividend, look-through-return-rate, gaap-vs-operating-earnings, guigu-business-model-screen]
+see_also: [fcf, dividend, look-through-return-rate, gaap-vs-operating-earnings, guigu-business-model-screen, positive-cash-inflow, asset-cushion, static-value-cigar-butt-framework]
 sources:
   - type: personal
     context: 用户提供的龟龟投资法选股因子3截图素材，详见来源页 2026-07-05-guigu-stock-factor-distributable-cash
+    date: 2026-07-05
+  - type: personal
+    context: 用户提供的静态价值型烟蒂因子2截图素材，补充与正现金流入的区别
     date: 2026-07-05
 summary: 可支配现金结余从真实现金进出判断利润是否能分红，避免被会计利润和应收账款误导
 ---
@@ -55,6 +58,15 @@ summary: 可支配现金结余从真实现金进出判断利润是否能分红�
 [[look-through-return-rate|穿透回报率]] 给出“股东能拿到多少”的收益锚；可支配现金结余负责确认这笔钱是否真实、可持续。
 
 如果穿透回报率很高，但可支配现金结余很差，就可能是贷款分红、周期高点分红或出售资产分红，不应视为稳定现金流资产。
+
+## 与正现金流入的区别
+
+[[positive-cash-inflow|正现金流入]] 和本页同样关心真实现金进出，但它服务于 [[static-value-cigar-butt-framework|静态价值型烟蒂投资框架]]。二者差异在于：
+
+- 可支配现金结余问：企业是否真的有现金支持分红、回购和股东回报；
+- 正现金流入问：企业在等待 [[asset-cushion|存量资产垫]] 兑现期间，会不会继续消耗这层资产垫。
+
+所以，高股息现金流仓要求可支配现金结余更稳定；静态烟蒂仓则可以接受公司不是长期好生意，但不能接受持续烧钱把资产垫烧掉。
 
 ## 与商业模式联用
 
