@@ -26,9 +26,12 @@ export function request<T>(path: string, method: WechatMiniprogram.RequestOption
           resolve(response.data as T);
           return;
         }
-        reject(response.data as ApiProblem);
+        reject({...response.data, statusCode:response.statusCode});
       },
       fail: reject
     });
   });
+}
+export function isLocalDevelopment(): boolean {
+  return /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)/.test(runtimeConfig.apiBaseUrl);
 }

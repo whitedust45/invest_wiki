@@ -1,6 +1,6 @@
 # 个人投资小程序（新实现）
 
-本目录承载新的可发布实现；原有 Dashboard/Python/SQLite 仅作为迁移参考，不作为新系统运行时依赖。
+本目录承载微信小程序和 Java 的独立账本。核心账务使用 Java 管理，网页与 SQLite 可作为受控导入来源。个人开发环境另提供可选的本机知识库和收盘提醒入口。
 
 ## 当前实现边界
 
@@ -20,6 +20,22 @@ JSON/SQLite 解析器、逐行 dry-run 映射、checksum 确认与原子账务�
 4. 微信开发者工具导入 `apps/miniprogram/`，并把 `config.ts` 的 API 地址改为本机可访问地址。
 
 首次本地登录使用 `.env` 中的 `LOCAL_MOCK_LOGIN_CODE` 和 `BOOTSTRAP_ENROLLMENT_SECRET`。这些值不能提交、不能用于任何非 local 环境。
+
+### Windows 本地调试
+
+在 `new_project` 目录中完成上述环境配置并启动所需本地基础设施后，可用 PowerShell 将 `.env` 的值传给当前调试进程。命令不会把密码打印到终端。以下写法适合示例中的单行键值。
+
+```powershell
+Get-Content -LiteralPath .env -Encoding utf8 | ForEach-Object {
+    if ($_ -match '^([A-Za-z_][A-Za-z_0-9]*)=(.*)$') {
+        [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2].Trim(), 'Process')
+    }
+}
+Set-Location services/investment-api
+mvn spring-boot:run "-Dspring-boot.run.profiles=local"
+```
+
+本机管理员可以在总览进入知识库，在总览、高分红策略或市场进入收盘提醒。只有 `local` 配置启用这两组接口。Java 通过标准输入向仓库内的 Python 模块提交限定的操作，不需要额外启动网页服务。从 `services/investment-api` 启动时默认使用仓库根目录。其他工作目录可设置 `INVEST_WORKSPACE` 和 `INVEST_PYTHON`。组件缺失时独立账本仍可使用。提醒设置见[使用说明](../modules/dividend_alerts/README.md)。
 
 ## 验证
 

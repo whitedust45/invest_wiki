@@ -1,6 +1,6 @@
 .reports-hero {
-  background: linear-gradient(140deg, #173B2A, #295945);
-  color: #FFFDF7;
+  background: linear-gradient(140deg, #0D483F, #2D695B);
+  color: #FFFFFF;
 }
 
 .reports-eyebrow {
@@ -43,7 +43,7 @@
 
 .report-kpi-grid text,
 .report-kpi-grid strong {
-  color: #173B2A;
+  color: #0D483F;
 }
 
 .report-kpi-grid text {
@@ -55,7 +55,7 @@
 }
 
 .report-subtitle {
-  color: #173B2A;
+  color: #0D483F;
   font-size: 26rpx;
   font-weight: 700;
   margin-top: 24rpx;
@@ -64,7 +64,7 @@
 .report-row,
 .history-point-row {
   align-items: center;
-  border-top: 2rpx solid #E9E3DA;
+  border-top: 2rpx solid #E5ECE9;
   display: flex;
   gap: 18rpx;
   justify-content: space-between;
@@ -77,14 +77,14 @@
 }
 
 .report-name {
-  color: #173B2A;
+  color: #0D483F;
   font-weight: 700;
 }
 
 .report-amount,
 .strategy-status,
 .history-point-row strong {
-  color: #173B2A;
+  color: #0D483F;
   flex: 0 0 auto;
   font-size: 24rpx;
   font-weight: 700;
@@ -97,7 +97,7 @@
 }
 
 .strategy-insight-row {
-  border-top: 2rpx solid #E9E3DA;
+  border-top: 2rpx solid #E5ECE9;
   padding: 18rpx 0;
 }
 
@@ -130,11 +130,11 @@
 .strategy-matrix-card,
 .allocation-card,
 .account-tree-card {
-  border: 2rpx solid #E9E3DA;
+  border: 2rpx solid #E5ECE9;
 }
 
 .account-tree-row {
-  border-top: 2rpx solid #E9E3DA;
+  border-top: 2rpx solid #E5ECE9;
   padding: 18rpx 0;
 }
 
@@ -146,7 +146,7 @@
 }
 
 .account-tree-net {
-  color: #173B2A;
+  color: #0D483F;
   font-size: 24rpx;
   font-weight: 700;
   max-width: 45%;
@@ -154,7 +154,7 @@
 }
 
 .account-tree-meta {
-  color: #766f66;
+  color: #5F716E;
   font-size: 21rpx;
   line-height: 1.5;
   margin-top: 10rpx;

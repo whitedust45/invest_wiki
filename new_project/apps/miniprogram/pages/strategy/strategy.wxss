@@ -7,15 +7,15 @@
 }
 
 .focus-copy {
-  color: #2D2B26;
+  color: #1A342D;
   font-size: 29rpx;
   font-weight: 650;
   line-height: 1.55;
 }
 
 .focus-rule {
-  border-top: 2rpx solid #E9E3DA;
-  color: #6D675F;
+  border-top: 2rpx solid #E5ECE9;
+  color: #5F716E;
   font-size: 24rpx;
   line-height: 1.6;
   margin-top: 20rpx;
@@ -23,7 +23,7 @@
 }
 
 .loading-card {
-  color: #746C62;
+  color: #5F716E;
   font-size: 26rpx;
   text-align: center;
 }
@@ -78,7 +78,7 @@
 }
 
 .strategy-name {
-  color: #25231F;
+  color: #16312B;
   font-size: 30rpx;
   font-weight: 700;
 }
@@ -86,7 +86,7 @@
 .strategy-subtitle,
 .strategy-message,
 .detail-copy {
-  color: #6D675F;
+  color: #5F716E;
   font-size: 23rpx;
   line-height: 1.55;
 }
@@ -114,12 +114,12 @@
 }
 
 .state-blocked {
-  background: #EEE9E1;
-  color: #766D63;
+  background: #EFF3F1;
+  color: #5F716E;
 }
 
 .strategy-meta-row {
-  color: #8A8177;
+  color: #62716E;
   font-size: 21rpx;
   justify-content: space-between;
   margin-top: 21rpx;
@@ -148,19 +148,19 @@
 }
 
 .detail-section-line {
-  border-top: 2rpx solid #E9E3DA;
+  border-top: 2rpx solid #E5ECE9;
   padding-top: 23rpx;
 }
 
 .detail-label {
-  color: #2D2B26;
+  color: #1A342D;
   font-size: 25rpx;
   font-weight: 700;
   margin-bottom: 9rpx;
 }
 
 .detail-input-time {
-  color: #8A8177;
+  color: #62716E;
   font-size: 22rpx;
   margin-bottom: 10rpx;
 }
@@ -168,7 +168,7 @@
 .rule-id {
   background: #F3F0EA;
   border-radius: 12rpx;
-  color: #5F5A53;
+  color: #465F58;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 20rpx;
   overflow: hidden;
@@ -180,7 +180,7 @@
 .rule-summary {
   background: #F8F5F0;
   border-radius: 12rpx;
-  color: #5F5A53;
+  color: #465F58;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 20rpx;
   line-height: 1.65;
@@ -190,13 +190,13 @@
 }
 
 .rule-editor {
-  border-top: 2rpx solid #e9e3da;
+  border-top: 2rpx solid #E5ECE9;
   margin-top: 22rpx;
   padding-top: 18rpx;
 }
 
 .rule-field-row {
-  border-top: 2rpx solid #f0ebe3;
+  border-top: 2rpx solid #EEF2F0;
   margin-top: 14rpx;
   padding-top: 14rpx;
 }
@@ -215,19 +215,19 @@
 }
 
 .history-list {
-  border-top: 2rpx solid #E9E3DA;
+  border-top: 2rpx solid #E5ECE9;
   margin-top: 20rpx;
   padding-top: 16rpx;
 }
 
 .history-heading {
-  color: #746C62;
+  color: #5F716E;
   font-size: 21rpx;
   margin-bottom: 8rpx;
 }
 
 .history-row {
-  border-top: 2rpx solid #F0EBE3;
+  border-top: 2rpx solid #EEF2F0;
   color: #625C54;
   display: flex;
   font-size: 21rpx;
@@ -247,7 +247,7 @@
 }
 
 .history-status {
-  color: #0F766E;
+  color: #126756;
   font-weight: 700;
 }
 
@@ -275,7 +275,7 @@
 }
 
 .strategy-metric-label {
-  color: #766d63;
+  color: #5F716E;
   font-size: 23rpx;
 }
 
@@ -326,8 +326,8 @@
 
 .principle-row {
   align-items: flex-start;
-  border-top: 2rpx solid #E9E3DA;
-  color: #454038;
+  border-top: 2rpx solid #E5ECE9;
+  color: #405753;
   font-size: 25rpx;
   gap: 16rpx;
   line-height: 1.6;
@@ -335,7 +335,7 @@
 }
 
 .principle-index {
-  color: #0F766E;
+  color: #126756;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 22rpx;
   font-weight: 700;

@@ -236,7 +236,17 @@ interface OptionTransactionCreateRequest {
   strategyKey?: StrategyKey;
 }
 
+const workspaces = [
+  {key:"trade", label:"现货"}, {key:"cash", label:"资金与分红"},
+  {key:"history", label:"流水"}, {key:"accounts", label:"账户"},
+  {key:"futures", label:"期货"}, {key:"option", label:"期权"},
+  {key:"corporate", label:"公司行为"}, {key:"tools", label:"数据管理"}
+] as const;
+type Workspace = typeof workspaces[number]["key"];
+
 interface LedgerPageData {
+  workspaces:typeof workspaces;
+  workspace:Workspace;
   loading: boolean;
   loadingTransactions: boolean;
   loadingTransactionDetail: boolean;
@@ -280,6 +290,8 @@ interface LedgerPageData {
   cashFlowDestinationIndex: number;
   cashFlowOccurredOn: string;
   cashFlowAmountCent: string;
+  cashFlowAmountDisplay: string;
+  unitPriceDisplay: string;
   cashFlowInstrumentId: string;
   cashFlowTaxWithheldCent: string;
   cashFlowEntitlementDate: string;
@@ -383,6 +395,8 @@ interface LedgerPageData {
 }
 
 interface LedgerPageMethods {
+  selectWorkspace(event: WechatMiniprogram.TouchEvent):void;
+  resetCorrectionPreviews():void;
   loadAccounts(): Promise<void>;
   loadTransactions(append?: boolean): Promise<void>;
   loadMoreTransactions(): Promise<void>;
@@ -503,8 +517,28 @@ interface LedgerPageMethods {
   submitOption(): Promise<void>;
 }
 
+// Keep the preview tied to this page, this exact payload and the correction target.
+// These local request snapshots never need to cross the WXML bridge.
+type Draft = "Trade" | "CashFlow" | "CorporateAction" | "FuturesOpen" | "FuturesRoll" | "Option";
+type DraftOwner = {data: LedgerPageData};
+const previews = new WeakMap<DraftOwner, Map<Draft, string>>();
+
+function fingerprint(page: DraftOwner, payload: object | null): string {
+  return JSON.stringify([page.data.correctionTargetTransactionId, page.data.strategyKey, payload]);
+}
+
+function capturePreview(page: DraftOwner, kind: Draft, payload: object): void {
+  if (!previews.has(page)) previews.set(page, new Map());
+  previews.get(page)?.set(kind, fingerprint(page, payload));
+}
+
+function matchesPreview(page: DraftOwner, kind: Draft, payload: object | null): boolean {
+  return !!payload && previews.get(page)?.get(kind) === fingerprint(page, payload);
+}
+
 Page<LedgerPageData, LedgerPageMethods>({
   data: {
+    workspaces, workspace:"trade",
     loading: true,
     loadingTransactions: true,
     loadingTransactionDetail: false,
@@ -553,6 +587,8 @@ Page<LedgerPageData, LedgerPageMethods>({
     cashFlowDestinationIndex: 0,
     cashFlowOccurredOn: today(),
     cashFlowAmountCent: "",
+    cashFlowAmountDisplay: "",
+    unitPriceDisplay: "",
     cashFlowInstrumentId: "",
     cashFlowTaxWithheldCent: "0",
     cashFlowEntitlementDate: today(),
@@ -662,12 +698,18 @@ Page<LedgerPageData, LedgerPageMethods>({
       this.setData({instrumentId: storedInstrumentId});
     }
     const strategyKey = wx.getStorageSync("investment.strategyDraftKey") as StrategyKey;
-    if (isStrategyKey(strategyKey)) {
-      this.setData({strategyKey});
+    if (!this.data.correctionTargetTransactionId && isStrategyKey(strategyKey) && strategyKey !== this.data.strategyKey) {
+      const workspace = strategyKey === "IC_IM" ? "futures" : strategyKey === "DEEP_PUT" ? "option" : "trade";
+      this.setData({strategyKey,workspace});
     }
     this.loadAccounts();
     this.loadTransactions();
     this.loadSnapshots();
+  },
+
+  selectWorkspace(event) {
+    const selected = workspaces.find(item=>item.key === event.currentTarget.dataset.section);
+    if (selected) this.setData({workspace:selected.key});
   },
 
   clearStrategyContext() {
@@ -698,6 +740,8 @@ Page<LedgerPageData, LedgerPageMethods>({
         : Math.min(this.data.futuresRollOpenAccountIndex, tradeAccounts.length - 1);
       this.setData({
         accounts: response.items,
+        workspace: !tradeAccounts.length && this.data.workspace === "trade" && !this.data.correctionTargetTransactionId
+          ? "accounts" : this.data.workspace,
         transactionAccountFilterIds: ["", ...response.items.map((account) => account.accountId)],
         transactionAccountFilterNames: ["全部现金账户", ...response.items.map((account) =>
           `${account.displayName} · ${account.currency}`)],
@@ -710,7 +754,9 @@ Page<LedgerPageData, LedgerPageMethods>({
         futuresAccountIndex,
         futuresRollCloseAccountIndex,
         futuresRollOpenAccountIndex,
-        selectedTradeCurrency: tradeAccounts[tradeAccountIndex]?.currency || ""
+        selectedTradeCurrency: tradeAccounts[tradeAccountIndex]?.currency || "",
+        unitPriceDisplay: amountHint(this.data.unitPriceCent, tradeAccounts[tradeAccountIndex]),
+        cashFlowAmountDisplay: amountHint(this.data.cashFlowAmountCent, tradeAccounts[cashFlowSourceIndex])
       });
     } catch (error) {
       const problem = error as {message?: string};
@@ -991,17 +1037,38 @@ Page<LedgerPageData, LedgerPageMethods>({
     if (!transaction || !transaction.replaceable || this.data.correctingTransaction) {
       return;
     }
+    if ([this.data.cashFlowSubmissionState, this.data.submissionState, this.data.corporateActionSubmissionState]
+        .some(state => state === "SUBMITTING" || state === "RETRYABLE_ERROR")
+        || this.data.cashFlowPreviewing || this.data.previewing || this.data.corporateActionPreviewing) {
+      this.setData({errorMessage:"请先完成正在预览或待重试的记账操作"});
+      return;
+    }
+    this.resetCorrectionPreviews();
+    const tradeIndex = this.data.tradeTypes.findIndex(type => type === transaction.transactionType);
+    const cashIndex = this.data.cashFlowTypes.findIndex(type => type === transaction.transactionType);
     this.setData({
+      workspace:tradeIndex >= 0 ? "trade" : cashIndex >= 0 ? "cash" : "corporate",
+      tradeTypeIndex:tradeIndex >= 0 ? tradeIndex : this.data.tradeTypeIndex,
+      cashFlowTypeIndex:cashIndex >= 0 ? cashIndex : this.data.cashFlowTypeIndex,
       correctionTargetTransactionId: transaction.transactionId,
       correctionTargetType: transaction.typeLabel,
       strategyKey: transaction.strategyKey || "",
       selectedTransaction: null,
       errorMessage: ""
     });
+    wx.pageScrollTo({scrollTop:0, duration:0});
     wx.showToast({title: "请录入替代事实并先预览", icon: "none"});
   },
 
+  resetCorrectionPreviews() {
+    this.resetPreview({});
+    this.resetCashFlowPreview({});
+    this.resetCorporateActionPreview({});
+  },
+
   cancelReplacement() {
+    if (this.data.submitting || this.data.cashFlowSubmitting || this.data.corporateActionSubmitting) return;
+    this.resetCorrectionPreviews();
     this.setData({correctionTargetTransactionId: "", correctionTargetType: "", errorMessage: ""});
   },
 
@@ -1055,6 +1122,8 @@ Page<LedgerPageData, LedgerPageMethods>({
         futuresRollCloseAccountIndex: tradeAccountIndex,
         futuresRollOpenAccountIndex: tradeAccountIndex,
         selectedTradeCurrency: account.currency,
+        unitPriceDisplay: amountHint(this.data.unitPriceCent, account),
+        cashFlowAmountDisplay: amountHint(this.data.cashFlowAmountCent, account),
         displayName: ""
       });
     } catch (error) {
@@ -1155,13 +1224,16 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   async previewTrade() {
+    if (this.data.previewing || this.data.submissionState === "SUBMITTING") return;
     const payload = this.tradePayload();
     if (!payload) {
       return;
     }
+    capturePreview(this, "Trade", payload);
     this.setData({previewing: true, errorMessage: "", lastTransactionId: ""});
     try {
       const preview = await request<TransactionPreviewResponse>("/api/v1/ledger/transactions/preview", "POST", payload);
+      if (!matchesPreview(this, "Trade", this.tradePayload())) return;
       this.setData({
         previewPostings: preview.postings.map((posting) => ({
           ...posting,
@@ -1209,13 +1281,16 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   async previewCashFlow() {
+    if (this.data.cashFlowPreviewing || this.data.cashFlowSubmissionState === "SUBMITTING") return;
     const payload = this.cashFlowPayload();
     if (!payload) {
       return;
     }
+    capturePreview(this, "CashFlow", payload);
     this.setData({cashFlowPreviewing: true, errorMessage: "", cashFlowLastTransactionId: ""});
     try {
       const preview = await request<TransactionPreviewResponse>("/api/v1/ledger/transactions/preview", "POST", payload);
+      if (!matchesPreview(this, "CashFlow", this.cashFlowPayload())) return;
       this.setData({
         cashFlowPreviewPostings: preview.postings.map((posting) => ({
           ...posting,
@@ -1321,13 +1396,16 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   async previewFuturesOpen() {
+    if (this.data.futuresPreviewing || this.data.futuresSubmissionState === "SUBMITTING") return;
     const payload = this.futuresOpenPayload();
     if (!payload) {
       return;
     }
+    capturePreview(this, "FuturesOpen", payload);
     this.setData({futuresPreviewing: true, errorMessage: "", futuresLastTransactionId: ""});
     try {
       const preview = await request<TransactionPreviewResponse>("/api/v1/ledger/transactions/preview", "POST", payload);
+      if (!matchesPreview(this, "FuturesOpen", this.futuresOpenPayload())) return;
       this.setData({
         futuresPreviewPostings: preview.postings.map((posting) => ({
           ...posting,
@@ -1424,13 +1502,16 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   async previewFuturesRoll() {
+    if (this.data.futuresRollPreviewing || this.data.futuresRollSubmissionState === "SUBMITTING") return;
     const payload = this.futuresRollPayload();
     if (!payload) {
       return;
     }
+    capturePreview(this, "FuturesRoll", payload);
     this.setData({futuresRollPreviewing: true, errorMessage: "", futuresRollLastOperationGroupKey: ""});
     try {
       const preview = await request<TransactionPreviewResponse>("/api/v1/ledger/transactions/preview", "POST", payload);
+      if (!matchesPreview(this, "FuturesRoll", this.futuresRollPayload())) return;
       this.setData({
         futuresRollPreviewPostings: preview.postings.map((posting) => ({
           ...posting,
@@ -1508,13 +1589,16 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   async previewOption() {
+    if (this.data.optionPreviewing || this.data.optionSubmissionState === "SUBMITTING") return;
     const payload = this.optionPayload();
     if (!payload) {
       return;
     }
+    capturePreview(this, "Option", payload);
     this.setData({optionPreviewing: true, errorMessage: "", optionLastTransactionId: ""});
     try {
       const preview = await request<TransactionPreviewResponse>("/api/v1/ledger/transactions/preview", "POST", payload);
+      if (!matchesPreview(this, "Option", this.optionPayload())) return;
       this.setData({
         optionPreviewPostings: preview.postings.map((posting) => ({
           ...posting,
@@ -1558,13 +1642,16 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   async previewCorporateAction() {
+    if (this.data.corporateActionPreviewing || this.data.corporateActionSubmissionState === "SUBMITTING") return;
     const payload = this.corporateActionPayload();
     if (!payload) {
       return;
     }
+    capturePreview(this, "CorporateAction", payload);
     this.setData({corporateActionPreviewing: true, errorMessage: "", corporateActionLastTransactionId: ""});
     try {
       await request<TransactionPreviewResponse>("/api/v1/ledger/transactions/preview", "POST", payload);
+      if (!matchesPreview(this, "CorporateAction", this.corporateActionPayload())) return;
       this.setData({corporateActionSubmissionState: "PREVIEWED", corporateActionPendingIdempotencyKey: ""});
     } catch (error) {
       const problem = error as {message?: string};
@@ -1598,8 +1685,11 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   resetPreview(patch: Partial<LedgerPageData>) {
+    previews.get(this)?.delete("Trade");
     this.setData({
       ...patch,
+      unitPriceDisplay: amountHint(patch.unitPriceCent ?? this.data.unitPriceCent,
+        this.data.tradeAccounts[patch.tradeAccountIndex ?? this.data.tradeAccountIndex]),
       previewPostings: [],
       accountProvisioning: [],
       validationWarnings: [],
@@ -1611,8 +1701,11 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   resetCashFlowPreview(patch: Partial<LedgerPageData>) {
+    previews.get(this)?.delete("CashFlow");
     this.setData({
       ...patch,
+      cashFlowAmountDisplay: amountHint(patch.cashFlowAmountCent ?? this.data.cashFlowAmountCent,
+        this.data.tradeAccounts[patch.cashFlowSourceIndex ?? this.data.cashFlowSourceIndex]),
       cashFlowPreviewPostings: [],
       cashFlowSubmissionState: "IDLE",
       cashFlowPendingIdempotencyKey: "",
@@ -1622,6 +1715,7 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   resetCorporateActionPreview(patch: Partial<LedgerPageData>) {
+    previews.get(this)?.delete("CorporateAction");
     this.setData({
       ...patch,
       corporateActionSubmissionState: "IDLE",
@@ -1632,6 +1726,7 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   resetFuturesOpenPreview(patch: Partial<LedgerPageData>) {
+    previews.get(this)?.delete("FuturesOpen");
     this.setData({
       ...patch,
       futuresPreviewPostings: [],
@@ -1645,6 +1740,7 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   resetFuturesRollPreview(patch: Partial<LedgerPageData>) {
+    previews.get(this)?.delete("FuturesRoll");
     this.setData({
       ...patch,
       futuresRollPreviewPostings: [],
@@ -1659,6 +1755,7 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   resetOptionPreview(patch: Partial<LedgerPageData>) {
+    previews.get(this)?.delete("Option");
     this.setData({
       ...patch,
       optionPreviewPostings: [],
@@ -1717,8 +1814,12 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   async submitTrade() {
+    const state = this.data.submissionState;
+    if (this.data.previewing || (state !== "PREVIEWED" && state !== "RETRYABLE_ERROR")) return;
     const payload = this.tradePayload();
-    if (!payload) {
+    if (!payload || !matchesPreview(this, "Trade", payload)) {
+      this.resetPreview({});
+      this.setData({errorMessage: "录入内容或账户已变化，请重新预览"});
       return;
     }
     const key = this.data.pendingIdempotencyKey || newIdempotencyKey();
@@ -1821,8 +1922,12 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   async submitCashFlow() {
+    const state = this.data.cashFlowSubmissionState;
+    if (this.data.cashFlowPreviewing || (state !== "PREVIEWED" && state !== "RETRYABLE_ERROR")) return;
     const payload = this.cashFlowPayload();
-    if (!payload) {
+    if (!payload || !matchesPreview(this, "CashFlow", payload)) {
+      this.resetCashFlowPreview({});
+      this.setData({errorMessage: "录入内容或账户已变化，请重新预览"});
       return;
     }
     if (this.data.correctionTargetTransactionId && !isReplacementSupported(payload.transactionType)) {
@@ -1893,8 +1998,12 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   async submitCorporateAction() {
+    const state = this.data.corporateActionSubmissionState;
+    if (this.data.corporateActionPreviewing || (state !== "PREVIEWED" && state !== "RETRYABLE_ERROR")) return;
     const payload = this.corporateActionPayload();
-    if (!payload) {
+    if (!payload || !matchesPreview(this, "CorporateAction", payload)) {
+      this.resetCorporateActionPreview({});
+      this.setData({errorMessage: "录入内容或账户已变化，请重新预览"});
       return;
     }
     const key = this.data.corporateActionPendingIdempotencyKey || newIdempotencyKey();
@@ -1990,8 +2099,12 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   async submitFuturesOpen() {
+    const state = this.data.futuresSubmissionState;
+    if (this.data.futuresPreviewing || (state !== "PREVIEWED" && state !== "RETRYABLE_ERROR")) return;
     const payload = this.futuresOpenPayload();
-    if (!payload) {
+    if (!payload || !matchesPreview(this, "FuturesOpen", payload)) {
+      this.resetFuturesOpenPreview({});
+      this.setData({errorMessage: "录入内容或账户已变化，请重新预览"});
       return;
     }
     if (this.data.correctionTargetTransactionId) {
@@ -2103,8 +2216,12 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   async submitFuturesRoll() {
+    const state = this.data.futuresRollSubmissionState;
+    if (this.data.futuresRollPreviewing || (state !== "PREVIEWED" && state !== "RETRYABLE_ERROR")) return;
     const payload = this.futuresRollPayload();
-    if (!payload) {
+    if (!payload || !matchesPreview(this, "FuturesRoll", payload)) {
+      this.resetFuturesRollPreview({});
+      this.setData({errorMessage: "录入内容或账户已变化，请重新预览"});
       return;
     }
     if (this.data.correctionTargetTransactionId) {
@@ -2193,8 +2310,12 @@ Page<LedgerPageData, LedgerPageMethods>({
   },
 
   async submitOption() {
+    const state = this.data.optionSubmissionState;
+    if (this.data.optionPreviewing || (state !== "PREVIEWED" && state !== "RETRYABLE_ERROR")) return;
     const payload = this.optionPayload();
-    if (!payload) {
+    if (!payload || !matchesPreview(this, "Option", payload)) {
+      this.resetOptionPreview({});
+      this.setData({errorMessage: "录入内容或账户已变化，请重新预览"});
       return;
     }
     if (this.data.correctionTargetTransactionId) {
@@ -2238,6 +2359,10 @@ function today(): string {
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${now.getFullYear()}-${month}-${day}`;
+}
+
+function amountHint(raw: string, account?: CashAccount): string {
+  return account && /^[1-9][0-9]*$/.test(raw.trim()) ? formatMinorUnit(raw.trim(), account.currency) : "";
 }
 
 function formatMinorUnit(amountCent: string, currency: Currency): string {

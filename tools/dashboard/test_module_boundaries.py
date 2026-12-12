@@ -27,6 +27,19 @@ class ModuleBoundaryTests(unittest.TestCase):
         self.assertNotIn("modules.ledger", source)
         self.assertNotIn("modules.short_term", source)
 
+    def test_ledger_and_alerts_share_the_market_data_public_interface(self):
+        import ast
+        from modules.market_data import api
+
+        for folder in ("ledger", "dividend_alerts"):
+            for file in (ROOT/"modules"/folder).glob("*.py"):
+                for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
+                    if isinstance(node,ast.ImportFrom) and (node.module or "").startswith("modules.market_data"):
+                        self.assertIn(node.module, ("modules.market_data","modules.market_data.api"), file.name)
+        self.assertTrue(callable(api.live_quote))
+        self.assertTrue(callable(api.close_market))
+        self.assertTrue(callable(api.dividend_candidates))
+
     def test_short_term_registry_exposes_brick_as_a_plugin(self) -> None:
         from modules.short_term.registry import available_strategies
 

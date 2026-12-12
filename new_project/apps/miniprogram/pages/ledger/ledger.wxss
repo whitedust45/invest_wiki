@@ -2,7 +2,7 @@
 
 .futures-roll-card {
   border: 1rpx solid #e5d9bf;
-  background: linear-gradient(160deg, #fffdf7 0%, #f8f3e7 100%);
+  background: linear-gradient(160deg, #FFFFFF 0%, #f8f3e7 100%);
 }
 
 .correction-context-card {
@@ -18,7 +18,7 @@
 }
 
 .preview-draft-key {
-  color: #5f5a53;
+  color: #465F58;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 21rpx;
   line-height: 1.5;
@@ -27,7 +27,7 @@
 }
 
 .preview-draft-hint {
-  color: #8a8177;
+  color: #62716E;
   font-size: 21rpx;
   line-height: 1.55;
   margin-bottom: 10rpx;
@@ -206,3 +206,14 @@
   color: #a33a35;
   font-size: 27rpx;
 }
+.ledger-navigation {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9rpx; padding: 10rpx; border-radius: 26rpx; border: 2rpx solid #e0e8e5; background: #fff;
+}
+.ledger-category {
+  font-size: 25rpx; color: #4f655d; text-align: center; border-radius: 18rpx;
+  line-height: 76rpx; min-height: 76rpx; font-weight: 550;
+}
+.ledger-active { background: #e1f0e9; color: #105746; font-weight: 650; }
+.ledger-units { padding: 19rpx 4rpx 0; font-size: 23rpx; line-height: 1.65; color: #536663; }
+.amount-hint {margin-top:10rpx;color:#126756;font-size:26rpx;font-weight:600;text-align:right;word-break:break-all;}

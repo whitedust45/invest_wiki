@@ -1,4 +1,4 @@
-import {request} from "../../utils/api";
+import {isLocalDevelopment, request} from "../../utils/api";
 
 type Currency = "CNY" | "USD";
 type StrategyKey = "HIGH_DIVIDEND" | "QQQ_GROWTH" | "IC_IM" | "DEEP_PUT";
@@ -92,6 +92,7 @@ interface StrategyDetail {
 }
 
 interface StrategyPageData {
+  localDevelopment: boolean;
   loading: boolean;
   submitting: boolean;
   errorMessage: string;
@@ -171,6 +172,7 @@ const initialRules: Record<StrategyKey, {ruleVersion: string; rule: Record<strin
 
 Page<StrategyPageData, StrategyPageMethods>({
   data: {
+    localDevelopment:isLocalDevelopment(),
     loading: true,
     submitting: false,
     errorMessage: "",

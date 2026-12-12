@@ -1,0 +1,46 @@
+.alerts-page { font-size: 27rpx; color: #152e2a; padding-bottom: calc(64rpx + env(safe-area-inset-bottom)); }
+.alerts-heading, .watch-actions, .save-row, .option-row, .stock-fields, .pill-set {
+  display: flex; align-items: center; justify-content: space-between; gap: 16rpx;
+}
+.alerts-banner { background: linear-gradient(120deg, #0c483f, #266959); color: white; padding: 35rpx; border: none; }
+.alerts-count { font-size: 36rpx; font-weight: 650; margin-bottom: 13rpx; }
+.alerts-caption { font-size: 24rpx; color: #dcece4; line-height: 1.65; }
+.watch-add, .inline-action, .stock-choice, .pill {
+  margin: 0; padding: 0 16rpx; border: 0; font-size: 26rpx; line-height: 78rpx;
+  color: #126756; background: transparent; font-weight: 550; white-space: nowrap;
+}
+.watch-add::after, .inline-action::after, .stock-choice::after, .pill::after { border: 0; }
+.watch-add { background: #f7fcf8; flex: none; border-radius: 18rpx; }
+.watch-section { margin: 28rpx 4rpx 18rpx; }
+.watch-empty { text-align: center; padding: 52rpx 42rpx; }
+.watch-empty .muted { margin: 18rpx 0 26rpx; }
+.watch-item + .watch-item { margin-top: 18rpx; }
+.watch-item { padding-bottom: 12rpx; }
+.watch-name { font-size: 30rpx; font-weight: 650; line-height: 1.55; overflow-wrap: anywhere; }
+.watch-symbol { color: #5f716e; font-weight: 400; font-size: 25rpx; }
+.status-tag { flex: none; font-size: 23rpx; color: #14614b; background: #e6f2ed; border-radius: 13rpx; padding: 7rpx 14rpx; }
+.tag-off { background: #f2f5f4; color: #5f716e; }
+.criteria { font-size: 27rpx; font-weight: 550; line-height: 1.65; margin: 12rpx 0 5rpx; overflow-wrap: anywhere; }
+.watch-actions { border-top: 1rpx solid #e0e8e5; margin-top: 18rpx; justify-content: flex-end; }
+.check-detail { background: #f1f7f4; padding: 18rpx; margin: 18rpx 0 0; border-radius: 18rpx; white-space: pre-line; font-size: 25rpx; line-height: 1.7; overflow-wrap: anywhere; }
+.check-day + .check-day { border-top: 1rpx solid #e0e8e5; margin-top: 12rpx; }
+.day-heading { font-weight: 550; min-height: 85rpx; flex-wrap: wrap; gap: 4rpx; }
+.host-hint { margin: 24rpx 12rpx; }
+.watch-form { margin-top: 18rpx; }
+.stock-fields .field-label { margin-top: 0; }
+.stock-code { flex: 1.2; min-width: 0; }
+.stock-alias { flex: 1; min-width: 0; }
+.choices { width: 100%; margin: 18rpx 0 0; white-space: nowrap; }
+.stock-choice { display: inline-block; margin-right: 14rpx; font-size: 23rpx; line-height: 65rpx; border: 2rpx solid #d7e6df; border-radius: 16rpx; }
+.threshold-grid { display: grid; grid-template-columns: 180rpx repeat(2,minmax(0,1fr)); align-items: center; gap: 14rpx; margin-bottom: 16rpx; font-size: 26rpx; }
+.threshold-header { border-top: 2rpx solid #e0e8e5; padding-top: 24rpx; margin-top: 22rpx; color: #455f55; font-weight: 600; }
+.watch-form .field { background: #f5f8f7; padding: 0 16rpx; font-size: 28rpx; }
+.option-row { margin-top: 19rpx; }
+.option-row > text { font-weight: 600; }
+.pill-set { background: #eff4f2; padding: 6rpx; width: 72%; gap: 4rpx; border-radius: 18rpx; }
+.pill { flex: 1; line-height: 68rpx; padding: 0; color: #536663; font-size: 25rpx; }
+.active-pill { background: white; color: #126756; box-shadow: 0 1rpx 5rpx #12332816; }
+.option-row + .muted { margin-top: 14rpx; }
+.enabled-row { margin-top: 22rpx; }
+.save-row button { flex: 1; min-height: 86rpx; }
+.remove-alert { color: #ac392e; margin: 18rpx auto; }

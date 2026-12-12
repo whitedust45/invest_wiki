@@ -89,6 +89,126 @@ paths:
           $ref: '#/components/responses/Problem'
         '409':
           $ref: '#/components/responses/Problem'
+  /api/v1/wiki:
+    get:
+      summary: 检索本机知识库或按页面编号阅读文章（仅 local 管理员）
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: q
+          in: query
+          schema: {type: string, maxLength: 120}
+        - name: kind
+          in: query
+          schema: {enum: ['', overview, entity, concept, portfolio, analysis, source]}
+        - name: id
+          in: query
+          description: 指定页面时忽略检索排序，返回正文、来源、关联和反向引用
+          schema: {type: string, pattern: '^[a-z0-9-]{1,160}$'}
+        - name: drafts
+          in: query
+          description: 显式传入 1 才显示草稿及其关联
+          schema: {type: string, enum: ['0', '1'], default: '0'}
+        - name: cursor
+          in: query
+          description: 沿用上次检索条件和返回的 nextCursor
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        '200': {$ref: '#/components/responses/WikiReader'}
+        '400': {$ref: '#/components/responses/AlertError'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/AlertError'}
+        '503': {$ref: '#/components/responses/AlertError'}
+  /api/v1/dividend-alerts:
+    get:
+      summary: 当前本机用户的沪深红利监控、候选与收盘记录（仅 local 管理员）
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: cursor
+          in: query
+          description: 仅翻页历史记录，读取该日期之前的交易日。自选规则与候选始终完整返回
+          schema: {type: string, format: date}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 30, default: 30}
+      responses:
+        '200':
+          $ref: '#/components/responses/DividendMonitor'
+        '400':
+          $ref: '#/components/responses/AlertError'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/AlertError'
+  /api/v1/dividend-alerts/save:
+    post:
+      summary: 添加或更新单股规则，编辑时须携带版本（仅 local 管理员）
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/AlertIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DividendRule'
+      responses:
+        '200':
+          $ref: '#/components/responses/DividendMonitor'
+        '400':
+          $ref: '#/components/responses/AlertError'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/AlertError'
+        '503':
+          $ref: '#/components/responses/AlertError'
+  /api/v1/dividend-alerts/remove:
+    post:
+      summary: 按股票代码和版本移除规则，保留既有历史（仅 local 管理员）
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/AlertIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoveDividendRule'
+      responses:
+        '200':
+          $ref: '#/components/responses/DividendMonitor'
+        '400':
+          $ref: '#/components/responses/AlertError'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/AlertError'
+        '503':
+          $ref: '#/components/responses/AlertError'
+  /api/v1/dividend-alerts/preview:
+    post:
+      summary: 按最近有效收盘试算，不存储、不推送（仅 local 管理员）
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DividendRule'
+      responses:
+        '200':
+          $ref: '#/components/responses/DividendPreview'
+        '400':
+          $ref: '#/components/responses/AlertError'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/AlertError'
+        '503':
+          $ref: '#/components/responses/AlertError'
   /api/v1/market/instruments:
     get:
       summary: 分页查询全局行情标的和显式 Tushare 代码映射
@@ -1258,6 +1378,11 @@ components:
       scheme: bearer
       bearerFormat: opaque
   parameters:
+    AlertIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: 两端写入都发送。相同操作重试使用原键，已成功时只返回当前状态。兼容无此请求头的旧调用，仅校验规则版本
+      schema: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,128}$'}
     LedgerSnapshotId:
       name: ledgerSnapshotId
       in: path
@@ -1266,6 +1391,74 @@ components:
         type: string
         pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
   responses:
+    WikiReader:
+      description: 已整理的 Wiki 页面。检索记录无正文和原始资料
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ok]
+            properties:
+              ok: {const: true}
+            oneOf:
+              - type: object
+                required: [items, total, counts, skipped, nextCursor]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/WikiResult'}}
+                  total: {type: integer}
+                  counts: {type: object, additionalProperties: {type: integer}}
+                  skipped: {type: integer}
+                  nextCursor: {type: [string, 'null']}
+              - type: object
+                required: [page]
+                properties:
+                  page: {$ref: '#/components/schemas/WikiArticle'}
+    DividendMonitor:
+      description: 本机规则、候选、最近运行状态及检查记录，通知渠道仅返回名称
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ok, rules, history, channels, candidates, nextCursor]
+            properties:
+              ok: {const: true}
+              rules: {type: array, items: {$ref: '#/components/schemas/DividendRule'}}
+              history:
+                type: array
+                items:
+                  type: object
+                  required: [date, checkedAt, results, delivery]
+                  properties:
+                    date: {type: string, format: date}
+                    checkedAt: {type: string, format: date-time}
+                    results: {type: array, items: {$ref: '#/components/schemas/DividendObservation'}}
+                    delivery: {type: object, additionalProperties: {enum: [pending, sending, sent, failed]}}
+              nextCursor: {type: [string, 'null'], format: date}
+              channels: {type: array, items: {enum: [desktop, pushplus, email]}}
+              candidates: {type: array, items: {type: object}}
+              lastRun: {type: [object, 'null']}
+    DividendPreview:
+      description: 最近可核验交易日的试算结果
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ok, preview]
+            properties:
+              ok: {const: true}
+              preview: {$ref: '#/components/schemas/DividendObservation'}
+    AlertError:
+      description: 参数无效、规则版本冲突或本机组件未就绪
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - type: object
+                required: [ok, status]
+                properties:
+                  ok: {const: false}
+                  status: {type: integer}
     Problem:
       description: RFC 7807 风格错误响应
       content:
@@ -1273,6 +1466,106 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
   schemas:
+    WikiLink:
+      type: object
+      required: [id, title, type]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        type: {enum: [overview, entity, concept, portfolio, analysis, source]}
+    WikiResult:
+      allOf:
+        - $ref: '#/components/schemas/WikiLink'
+        - type: object
+          required: [status, summary, version, tags]
+          properties:
+            status: {type: string}
+            summary: {type: string}
+            version: {type: string}
+            tags: {type: array, items: {type: string}}
+            references: {type: integer}
+    WikiArticle:
+      allOf:
+        - $ref: '#/components/schemas/WikiResult'
+        - type: object
+          required: [body, links, backlinks, sources]
+          properties:
+            body: {type: string}
+            effective_date: {type: string}
+            links: {type: array, items: {$ref: '#/components/schemas/WikiLink'}}
+            backlinks: {type: array, items: {$ref: '#/components/schemas/WikiLink'}}
+            sources:
+              type: array
+              items:
+                type: object
+                properties:
+                  title: {type: string}
+                  date: {type: string}
+                  provider: {type: string}
+                  metric: {type: string}
+                  url: {type: string}
+    DividendRule:
+      type: object
+      required: [symbol, limits]
+      properties:
+        symbol: {type: string, pattern: '^(000|001|002|003|300|301|600|601|603|605|688)[0-9]{3}$'}
+        name: {type: string, maxLength: 32}
+        version: {type: string, description: 编辑和删除时回传最近读取的版本}
+        mode: {enum: [any, all], default: any}
+        repeat: {enum: [daily, crossing], default: daily}
+        enabled: {type: boolean, default: true}
+        activeFrom: {type: string, format: date, readOnly: true}
+        last:
+          readOnly: true
+          oneOf:
+            - $ref: '#/components/schemas/DividendObservation'
+            - {type: 'null'}
+        limits:
+          description: 每项设下限及上限时触及任一侧即满足，等于边界视为命中
+          type: object
+          minProperties: 1
+          additionalProperties: false
+          properties:
+            pe: {$ref: '#/components/schemas/RatioBound'}
+            pb: {$ref: '#/components/schemas/RatioBound'}
+            priceCent:
+              type: object
+              description: 未复权收盘价，人民币分，正整数字符串
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                low: {type: string, pattern: '^[0-9]{1,12}$'}
+                high: {type: string, pattern: '^[0-9]{1,12}$'}
+    RatioBound:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        low: {type: string, pattern: '^[0-9]{1,9}([.][0-9]{1,8})?$'}
+        high: {type: string, pattern: '^[0-9]{1,9}([.][0-9]{1,8})?$'}
+    RemoveDividendRule:
+      type: object
+      required: [symbol, version]
+      properties:
+        symbol: {type: string}
+        version: {type: string}
+    DividendObservation:
+      type: object
+      properties:
+        date: {type: string, format: date}
+        symbol: {type: string}
+        hit: {type: [boolean, 'null'], description: 无法确定时返回 null}
+        notify: {type: boolean}
+        retryable: {type: boolean, description: 数据尚未确认，可在后续任务中重试}
+        matched: {type: array, items: {enum: [pe, pb, priceCent]}}
+        reason: {type: string}
+        quote:
+          type: [object, 'null']
+          properties:
+            priceCent: {type: string}
+            pe: {type: [string, 'null']}
+            pb: {type: [string, 'null']}
+            source: {type: string}
     LoginRequest:
       type: object
       required: [code]
