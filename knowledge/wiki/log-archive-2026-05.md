@@ -10,7 +10,7 @@ version: 2026-06-23
 effective_date: 2026-05-31
 supersedes: []
 superseded_by: []
-see_also: [overview, log-archive-2026-05-early]
+see_also: [overview, log-archive-2026-06, log-archive-2026-05-early]
 sources:
   - type: personal
     context: 2026-05 操作日志从 wiki/log.md 拆分归档

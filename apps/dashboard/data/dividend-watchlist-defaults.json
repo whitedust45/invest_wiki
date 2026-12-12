@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-06-28T11:55:00+08:00",
-  "data_as_of": "2026-06-26",
+  "generated_at": "2026-07-09T11:18:00+08:00",
+  "data_as_of": "2026-07-09",
   "strategy": "高股息 + 低估值 + 低波动",
   "source": {
     "package": "Kimi_Agent_金融数据拉取.zip",
@@ -9,7 +9,7 @@
     "summary": "Kimi_Agent_金融数据拉取.zip/watchlist-data/00_红利低波策略指标总览.csv",
     "valuation_overview": "Kimi_Agent_金融数据拉取.zip/watchlist-data/00_valuation_dividend_overview.csv",
     "volatility": "Kimi_Agent_金融数据拉取.zip/watchlist-data/00_volatility_metrics.csv",
-    "note": "默认指标来自 Kimi Agent 数据包；价格和财务指标为单源快照，使用时需按最新行情复核。"
+    "note": "默认指标来自 Kimi Agent 数据包；2026-07-09 按巨潮公告修正五粮液、泸州老窖中期+年度分红口径。价格和财务指标为单源快照，使用时需按最新行情复核。"
   },
   "universe": [
     {
@@ -17,8 +17,8 @@
       "ts_code": "000858.SZ",
       "name": "五粮液",
       "asset_type": "stock",
-      "price": 73.17,
-      "market_cap_cny_billion": 2840.17,
+      "price": 70.88,
+      "market_cap_cny_billion": 2751.44,
       "valuation": {
         "pe_ttm": 22.51,
         "forward_pe": 13.08,
@@ -27,8 +27,8 @@
         "ev_ebitda": 11.2
       },
       "dividend": {
-        "dividend_per_share": 5.75,
-        "dividend_yield_pct": 7.85,
+        "dividend_per_share": 5.156,
+        "dividend_yield_pct": 7.27,
         "five_year_avg_yield_pct": 3.03,
         "payout_ratio_pct": 1.77
       },
@@ -67,8 +67,8 @@
       "ts_code": "000568.SZ",
       "name": "泸州老窖",
       "asset_type": "stock",
-      "price": 75.2,
-      "market_cap_cny_billion": 1106.87,
+      "price": 75.47,
+      "market_cap_cny_billion": 1110.85,
       "valuation": {
         "pe_ttm": 11.14,
         "forward_pe": 9.75,
@@ -77,8 +77,8 @@
         "ev_ebitda": 6.37
       },
       "dividend": {
-        "dividend_per_share": 5.95,
-        "dividend_yield_pct": 7.91,
+        "dividend_per_share": 5.775,
+        "dividend_yield_pct": 7.65,
         "five_year_avg_yield_pct": 2.84,
         "payout_ratio_pct": 88.15
       },

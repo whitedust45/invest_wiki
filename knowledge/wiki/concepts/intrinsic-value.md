@@ -6,10 +6,10 @@ domain: valuation
 topic: [intrinsic-value]
 tags: [估值, 折现, 长期价值]
 status: active
-version: 2026-06-18
+version: 2026-07-05
 supersedes: []
 superseded_by: []
-see_also: [margin-of-safety, capital-allocation, berkshire-hathaway, overview, dcf-model, buyback, roe, gaap-vs-operating-earnings, value-investing, moat, confirmation-bias, fcf, buffett-shareholder-letters-core-value-investing, 2026-06-18-berkshire-official-shareholder-letter-archive, buffett-shareholder-letters-2015-2018, 2026-05-15-investopedia-value-investing, 2026-05-15-buffett-2020-shareholder-letter, 2026-05-15-buffett-2015-shareholder-letter, 2026-05-15-buffett-2018-shareholder-letter, 2026-05-14-simplypsychology-confirmation-bias]
+see_also: [margin-of-safety, capital-allocation, berkshire-hathaway, overview, dcf-model, buyback, roe, gaap-vs-operating-earnings, value-investing, moat, confirmation-bias, fcf, asset-cushion, static-value-cigar-butt-framework, buffett-shareholder-letters-core-value-investing, 2026-06-18-berkshire-official-shareholder-letter-archive, buffett-shareholder-letters-2015-2018, 2026-05-15-investopedia-value-investing, 2026-05-15-buffett-2020-shareholder-letter, 2026-05-15-buffett-2015-shareholder-letter, 2026-05-15-buffett-2018-shareholder-letter, 2026-05-14-simplypsychology-confirmation-bias]
 sources:
   - type: personal
     context: 基于 glossary 定义与当前知识库结构补建基础估值概念页
@@ -36,6 +36,9 @@ sources:
     author: Warren E. Buffett
     publisher: Berkshire Hathaway Inc.
     date: 1983-2019
+  - type: personal
+    context: 用户提供的静态价值型烟蒂截图素材，补充静态清算价值视角
+    date: 2026-07-05
 summary: 内在价值是资产或企业未来可分配现金流折现后的经济价值，独立于市场价格
 ---
 
@@ -61,6 +64,12 @@ summary: 内在价值是资产或企业未来可分配现金流折现后的经�
 ## 当前知识库中的用法
 
 作为基础估值概念，这一页的作用是给后续 DCF 模型、[[margin-of-safety]] 与企业分析页提供共同锚点。它不预设唯一估值方法，但要求后续讨论始终区分“价值判断”和“价格观察”。
+
+## 静态清算价值视角
+
+[[static-value-cigar-butt-framework|静态价值型烟蒂投资框架]] 把 [[intrinsic-value|内在价值]] 的一部分压缩到当前资产负债表：如果公司可变现资产扣除真实负债后的 [[asset-cushion|存量资产垫]] 已经高于市值，那么即使未来增长很弱，也可能存在资产型低估。
+
+但这只是内在价值的一种保守下限视角。它不能替代对资产可变现性、负债真实性、治理结构和 [[positive-cash-inflow|正现金流入]] 的检查；否则“静态清算价值”容易被错误资产、隐藏负债或持续烧钱侵蚀。
 
 ## 与当前素材的连接
 

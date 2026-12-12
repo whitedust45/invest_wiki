@@ -1,6 +1,6 @@
 # Sync Service
 
-`services/sync` 是后续用于多端数据一致性的轻量同步服务。
+`services/sync` 是兼容入口；账本与同步服务的真实实现位于 `modules/ledger/local_service.py`。
 
 目标架构：
 
@@ -25,7 +25,7 @@
 在项目根目录运行：
 
 ```bash
-python3 services/sync/src/main.py
+python3 modules/ledger/local_service.py
 ```
 
 然后访问：
@@ -38,7 +38,7 @@ http://127.0.0.1:8775/apps/dashboard/index-desktop.html
 初始化或刷新 Gitee 数据仓库基础 JSON：
 
 ```bash
-python3 services/sync/src/main.py --init-gitee
+python3 modules/ledger/local_service.py --init-gitee
 ```
 
 当前同步 API：

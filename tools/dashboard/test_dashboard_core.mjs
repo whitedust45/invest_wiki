@@ -106,6 +106,11 @@ const functions = [
   "allocationPlan",
   "amountFromQuantityPrice",
   "marketCodeForAshare",
+  "isUsTicker",
+  "marketDataSymbols",
+  "marketDataQueryString",
+  "normalizeCloseHistoryRows",
+  "mergeCloseHistoryRows",
   "externalFlowOnDate",
   "buildDailySnapshot",
   "normalizeDividendBucket",
@@ -199,6 +204,11 @@ return {
   allocationPlanForAmount,
   amountFromQuantityPrice,
   marketCodeForAshare,
+  isUsTicker,
+  marketDataSymbols,
+  marketDataQueryString,
+  normalizeCloseHistoryRows,
+  mergeCloseHistoryRows,
   externalFlowOnDate,
   buildDailySnapshot,
   validateFullBackupPayload,
@@ -223,6 +233,31 @@ assert.equal(core.marketCodeForAshare("159569"), "sz159569", "SZ ETF codes can b
 assert.equal(core.marketCodeForAshare("512890"), "sh512890", "SH ETF 512 prefix can be synced as A-share instruments");
 assert.equal(core.marketCodeForAshare("520890"), "sh520890", "SH ETF 520 prefix can be synced as A-share instruments");
 assert.equal(core.marketCodeForAshare("QQQ"), null, "US tickers are not treated as A-share market codes");
+assert.equal(core.isUsTicker("QQQ"), true, "US tickers are recognized for local JSON sync");
+assert.deepEqual(
+  core.marketDataSymbols([
+    { symbol: "000001" },
+    { symbol: "QQQ" },
+    { symbol: "000001" },
+    { symbol: "" },
+    { symbol: "期权手工" }
+  ]),
+  ["000001", "QQQ"],
+  "market data refresh uses deduplicated syncable symbols"
+);
+assert.equal(
+  core.marketDataQueryString(["000001", "QQQ"], { days: 260, end_date: "2026-07-03" }),
+  "symbols=000001%2CQQQ&days=260&end_date=2026-07-03",
+  "market data API query includes symbols and history parameters"
+);
+assert.deepEqual(
+  core.mergeCloseHistoryRows(
+    [{ date: "2026-07-03", close: 10, source: "腾讯日线" }],
+    [{ date: "2026-07-03", close: 11, source: "Tushare前复权日线" }]
+  ),
+  [{ date: "2026-07-03", close: 11, source: "Tushare前复权日线" }],
+  "local/Tushare history overrides Tencent rows for the same date"
+);
 assert.equal(core.writeLocalStorage("ok", "1", "测试数据"), true, "writeLocalStorage returns true on success");
 core.setLocalStorage({ setItem() { throw new Error("quota"); } });
 const originalConsoleError = console.error;

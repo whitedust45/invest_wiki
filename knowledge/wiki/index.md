@@ -1,6 +1,6 @@
 ---
 description: Wiki 内容索引，按类别组织所有页面
-updated: 2026-07-05
+updated: 2026-07-11
 ---
 
 # Wiki 索引
@@ -55,6 +55,9 @@ _投资方法论、估值模型、行为金融、宏观框架_
 | dcf-model | 现金流折现 / DCF Model | valuation | 将企业未来自由现金流按折现率折算为现值的估值方法 |
 | fcf | 自由现金流 / Free Cash Flow | valuation | 企业在维持经营与资本开支后可自由分配的现金，是 DCF 估值的重要输入 |
 | distributable-cash-balance | 可支配现金结余 / Distributable Cash Balance | valuation | 从真实现金进出判断利润是否能分红，避免被会计利润和应收账款误导 |
+| asset-cushion | 存量资产垫 / Asset Cushion | valuation | 用当前可变现资产扣除真实负债后的价值衡量烟蒂股的静态安全边际 |
+| positive-cash-inflow | 正现金流入 / Positive Cash Inflow | valuation | 确认烟蒂股不会在等待资产兑现时继续消耗已有资产垫的现金流过滤器 |
+| cigar-butt-investing | 烟蒂投资 / Cigar-butt Investing | methodology | 寻找价格显著低于可确认资产价值的证券，依赖资产垫和兑现路径获得回报 |
 | gaap-vs-operating-earnings | GAAP 与经营利润 / GAAP vs. Operating Earnings | company | 区分会计总利润与经营现实的分析框架，适合用于理解复杂控股公司的利润口径 |
 | moat | 护城河 / Economic Moat | company | 企业在竞争中维持高回报与抗侵蚀能力的持久结构性优势 |
 | guigu-business-model-screen | 龟龟商业模式筛选 / Guigui Business Model Screen | company | 用六问判断高股息公司的利润稳定性、现金质量和股息可预测性 |
@@ -119,6 +122,13 @@ _每份原始素材的关键提取_
 | 2026-07-05-guigu-stock-factor-look-through-return | 龟龟选股因子2穿透回报率截图摘录 / Guigui Stock Factor Look-through Return | 2026-07-05 | 龟龟穿透回报率把股东真实到手的分红和注销回购作为高息股估值锚 |
 | 2026-07-05-guigu-stock-factor-distributable-cash | 龟龟选股因子3可支配现金结余截图摘录 / Guigui Stock Factor Distributable Cash | 2026-07-05 | 龟龟可支配现金结余用真实现金进出替代表面利润，校验企业利润是否能支持分红 |
 | 2026-07-05-guigu-position-management-elasticity-gap | 龟龟仓位管理1弹性差与商业模式仓位截图摘录 / Guigui Position Management Elasticity Gap | 2026-07-05 | 龟龟仓位管理把市场位置、个股弹性、商业模式上限、价格和同源风险接成一套仓位规则 |
+| 2026-07-05-static-cigar-butt-factor-asset-cushion | 静态价值型烟蒂因子1存量资产垫截图摘录 / Static Cigar-butt Factor Asset Cushion | 2026-07-05 | 静态价值型烟蒂第一要义是用可变现资产扣除真实负债后形成高于市值的存量资产垫 |
+| 2026-07-05-static-cigar-butt-factor-positive-cash-inflow | 静态价值型烟蒂因子2正现金流入截图摘录 / Static Cigar-butt Factor Positive Cash Inflow | 2026-07-05 | 静态价值型烟蒂第二要义是企业后续不能消耗资产垫，最好还能持续产生正现金流入 |
+| 2026-07-11-bigquant-steady-momentum | 缓步上涨选股策略 / BigQuant Steady Momentum | 2026-04-01 | 低波动趋势来源披露胜率62.09%、盈亏比1.81，改造后待复测 |
+| 2026-07-11-bigquant-trend-timing | 日频趋势跟踪与市场择时 / BigQuant Trend Timing | 2026-07-11 | 趋势择时来源披露胜率50.37%、盈亏比2.32，原始口径不同于本地改造 |
+| 2026-07-11-bigquant-divergence-reversal | 周期与背驰趋势反转 / BigQuant Divergence Reversal | 2020-03-03 | 背驰反转来源披露胜率69.82%、盈亏比1.65，改造后待通达信复测 |
+| 2026-07-11-bigquant-cup-handle | 杯柄形态识别与交易 / BigQuant Cup Handle | 2018-09-04 | 杯柄来源披露30日胜率53.89%、盈亏比1.51，期限不同于本地改造 |
+| log-archive-2026-06 | 2026-06 操作日志归档 / June 2026 Operation Log Archive | 2026-06-30 | 归档 2026-06 的知识库与仪表盘操作日志，降低主日志长度并保留历史变更轨迹 |
 | log-archive-2026-05 | 2026-05 操作日志归档 / May 2026 Operation Log Archive | 2026-05-31 | 归档 2026-05 的知识库操作日志，降低主日志长度并保留历史变更轨迹 |
 | log-archive-2026-05-early | 2026-05 早期操作日志归档 / Early May 2026 Operation Log Archive | 2026-05-14 | 归档 2026-05-13 至 2026-05-14 的知识库初始化与早期素材摄入记录 |
 
@@ -137,6 +147,8 @@ _行业研究、估值推演、决策复盘、主题对比_
 | kelly-criterion-vs-value-investing | 凯利公式与价值投资的关系 / Kelly Criterion vs. Value Investing | methodology | 2026-05-15 | 价值投资回答“为什么有优势”，凯利公式回答“既然有优势该下多大”，两者应通过安全边际连接起来 |
 | when-not-to-use-kelly-criterion | 凯利公式不适用的场景 / When Not to Use the Kelly Criterion | risk | 2026-05-15 | 当赔率不可估、流动性差、相关性高或存在强平约束时，凯利公式容易把偏见和杠杆一起放大 |
 | cross-asset-carry-momentum | 跨资产 Carry-Momentum 组合 / Cross-Asset Carry-Momentum | methodology | 2026-06-04 | 跨资产同时暴露 carry 与 momentum 两个低相关因子，用倒波动加权 + vol-targeting 控尾部，并把缓冲带迟滞迁移到 IC/IM 离散操作 |
+| a-share-bull-market-high-beta-exit-framework | A股牛市高弹性仓统一退出框架 / A-Share Bull-Market High-Beta Exit Framework | strategy | 2026-07-10 | 用2014年至今的分位数和三项极端信号加价格衰竭确认，统一退出A股金融高弹性仓 |
+| tdx-brick-candidate-ranking-framework | 通达信砖型图候选排序框架 / TDX Brick Candidate Ranking Framework | strategy | 2026-07-10 | 把砖型图定位为入池触发器，以板块、相对强度、流动性、尾盘结构和组合约束形成候选排序；所有阈值待回测验证 |
 
 ## 组合与策略（Portfolios）
 
@@ -153,9 +165,12 @@ _持仓逻辑、配置策略、再平衡记录_
 | personal-hybrid-barbell-matrix | 个人混合杠铃投资矩阵 / Personal Hybrid Barbell Matrix | 2026-06-23 | 以国债逆回购保生存、QQQ抓右尾、SPY put防左尾，并叠加高股息、IC/IM 与分阶段执行纪律的个人混合杠铃框架 |
 | personal-hybrid-barbell-execution-dashboard | 个人混合杠铃执行仪表盘 / Personal Hybrid Barbell Execution Dashboard | 2026-06-23 | 将个人混合杠铃策略落成生活现金流、组合风险、极端行情动作与从零构建顺序四套执行表 |
 | qld-qqq-120ma-tactical-strategy | QLD/QQQ 120 日均线战术策略 / QLD-QQQ 120MA Tactical Strategy | 2026-07-02 | QQQ线上持有QLD、跌破持现金；2006-2026回测显示收益高于QQQ且回撤更低 |
-| high-dividend-cashflow-watchlist | 高分红现金流观察候选池 / High Dividend Cashflow Watchlist | 2026-07-05 | 将高分红现金流候选股整理为宽进严买观察池，并同步为仪表盘可选标的 |
+| short-term-momentum-brick-indicator-system | 尾盘绿转红超短动量系统 / Short-term Momentum Brick Indicator System | 2026-07-08 | 用尾盘砖型图绿转红捕捉强板块强势股的隔夜超短动量机会，并用半仓止盈和状态过滤控风险 |
+| a-share-tail-short-term-strategy-suite | A股尾盘短线四策略系统 / A-share Tail Short-term Strategy Suite | 2026-07-11 | 将四个公开量化来源统一为尾盘买入、最多三只、最长十日的日线策略，待Windows通达信复测 |
+| high-dividend-cashflow-watchlist | 高分红现金流观察候选池 / High Dividend Cashflow Watchlist | 2026-07-09 | 将高分红现金流候选股整理为宽进严买观察池，并补充白酒分红口径修正与 20 万初始配置草案 |
 | guigu-cashflow-defensive-investing-framework | 龟龟现金流防御型投资框架 / Guigui Cashflow Defensive Investing Framework | 2026-07-05 | 以半年生活费保障为起点，用高股息现金流替代劳动收入，再用超额现金流参与极端赔率 |
 | guigu-position-management-framework | 龟龟仓位管理框架 / Guigui Position Management Framework | 2026-07-05 | 用市场位置、个股弹性、商业模式上限、价格和同源风险决定实际仓位 |
+| static-value-cigar-butt-framework | 静态价值型烟蒂投资框架 / Static Value Cigar-butt Framework | 2026-07-05 | 先用存量资产垫确认清算安全边际，再用正现金流入防止资产垫被消耗 |
 
 ---
 

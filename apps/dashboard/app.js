@@ -199,6 +199,7 @@ let localServiceGuideVisible = window.location.protocol === "file:";
 let localServiceGuideReason = window.location.protocol === "file:" ? "file" : "";
 let localServiceGuideDismissed = false;
 let localPositionHistoryCache = null;
+let marketDataSyncing = false;
 let remoteSyncTimer = null;
 let remoteSyncInFlight = false;
 let remoteSyncState = {
@@ -212,9 +213,12 @@ let remoteSyncState = {
 const appRoot = document.querySelector("#appRoot");
 const pageTitle = document.querySelector("#pageTitle");
 
-const dashboardServiceCommand = "python3 services/sync/src/main.py";
-const positionQuotesCommand = "python3 tools/dashboard/update_position_quotes.py 000858 000568 600887 600153 600036 002818 002091 601668 600177 600873 601318 600938 600941 601225 000651 600690 512890 520890 159545 513630 159117 QQQ QLD SPY";
-const dashboardServiceBaseUrl = "http://127.0.0.1:8775/apps/dashboard/";
+const dashboardServiceCommand = "python3 modules/ledger/local_service.py";
+const defaultPositionQuoteSymbols = ["000858", "000568", "600887", "600153", "600036", "002818", "002091", "601668", "600177", "600873", "601318", "600938", "600941", "601225", "000651", "600690", "512890", "520890", "159569", "159545", "513630", "159117", "QQQ", "QLD", "SPY"];
+const positionQuotesCommand = `python3 modules/market_data/quotes.py ${defaultPositionQuoteSymbols.join(" ")}`;
+const dashboardServiceBaseUrl = window.location.protocol === "file:"
+  ? "http://127.0.0.1:8775/apps/dashboard/"
+  : `${window.location.origin}/apps/dashboard/`;
 
 const subpageLabels = {
   overview: {
@@ -391,9 +395,7 @@ function writeLocalStorage(key, value, label = "本地数据") {
 
 function dashboardServiceUrl() {
   const entry = isDesktopMode() ? "index-desktop.html" : "index.html";
-  const currentOriginLooksUsable = ledgerServiceAvailable()
-    && window.location.origin
-    && (window.location.port === "8775" || ledgerBackupState.status === "ready");
+  const currentOriginLooksUsable = ledgerServiceAvailable() && window.location.origin;
   if (currentOriginLooksUsable) {
     return `${window.location.origin}/apps/dashboard/${entry}`;
   }
@@ -416,7 +418,7 @@ function localServiceGuidePanel() {
   if (!localServiceGuideVisible && !fileMode()) return "";
   const serviceUrl = dashboardServiceUrl();
   const detail = fileMode()
-    ? "浏览器直开本地 HTML 时，API 与部分 JSON 读取可能被限制。请在项目根目录启动本地服务后，从 http://127.0.0.1:8775 访问页面。"
+    ? "浏览器直开本地 HTML 时，API 与部分 JSON 读取可能被限制。请在项目根目录启动本地服务后，从对应端口的 /apps/dashboard/ 入口访问页面。"
     : "本地数据读取失败时，先启动服务或更新 JSON，再回到页面重新读取。浏览器不能直接替你启动 Python 进程，因此这里提供可复制命令。";
   return `
     <section class="panel local-service-guide" id="localServiceGuide">
@@ -802,7 +804,7 @@ async function refreshLedgerBackups(options = {}) {
     ledgerBackupState = {
       status: "error",
       backups: [],
-      message: "读取 SQLite 备份失败；请确认使用 python3 services/sync/src/main.py 启动。"
+      message: "读取 SQLite 备份失败；请确认使用 python3 modules/ledger/local_service.py 启动。"
     };
     renderLedgerBackupPanel();
     if (!options.silent) {
@@ -2332,6 +2334,7 @@ function renderOverview(subpage = "full") {
         <h2>IC/IM 估值</h2>
         <div class="valuation-tools">
           <span id="valuationStatus">未读取</span>
+          <button id="refreshMarketData" type="button">刷新市场数据</button>
           <button id="loadValuationJson" type="button">读取估值 JSON</button>
           <label class="file-button">导入 JSON<input id="valuationFile" type="file" accept="application/json,.json" /></label>
         </div>
@@ -2811,6 +2814,7 @@ function positionValuationPanel(config, positions) {
         <div class="position-tools">
           <span>价格变动只更新这里，不改历史流水</span>
           <button type="button" data-action="sync-module-prices" data-module="${escapeHtml(config.module)}">同步全部</button>
+          <button type="button" data-action="refresh-market-data">刷新市场数据</button>
           <button id="loadPositionQuotesJson" type="button">读取价格 JSON</button>
         </div>
       </div>
@@ -3327,6 +3331,7 @@ function moduleFocusPanel(config, data, calc, entries, totals) {
           <p class="notice">${icReady ? escapeHtml("资金池、估值和现金垫接近要求；下一步必须复算加完后再跌 20% 的补资压力。") : `没有同时满足资金池、${termLabel("PB 分位")}和现金垫之前，这里只记录观察、补资和${termLabel("移仓窗口")}。`}</p>
           <p class="notice">${escapeHtml(rollText)}</p>
           <div class="inline-actions">
+            <button type="button" data-action="refresh-market-data">刷新市场数据</button>
             <button id="loadValuationJson" type="button">读取估值 JSON</button>
           </div>
         </article>
@@ -4106,7 +4111,7 @@ async function fetchAshareCloseHistory(symbols, startDate, endDate) {
   await Promise.all(symbols.map(async (symbol) => {
     const localRows = normalizeCloseHistoryRows(localHistories[symbol], "本地历史JSON");
     try {
-      result[symbol] = mergeCloseHistoryRows(localRows, await fetchTencentDailyHistory(symbol, endDate, days));
+      result[symbol] = mergeCloseHistoryRows(await fetchTencentDailyHistory(symbol, endDate, days), localRows);
     } catch {
       result[symbol] = localRows;
     }
@@ -4876,6 +4881,32 @@ function canSyncPosition(position) {
   return Boolean(marketCodeForAshare(position.symbol) || isUsTicker(position.symbol));
 }
 
+function marketDataSymbols(items = summarizeLedger().positions) {
+  const symbols = new Set();
+  (Array.isArray(items) ? items : []).forEach((item) => {
+    const raw = typeof item === "string" ? item : item && item.symbol;
+    const code = String(raw || "").trim();
+    if (!code) return;
+    if (marketCodeForAshare(code)) {
+      symbols.add(code);
+    } else if (isUsTicker(code)) {
+      symbols.add(code.toUpperCase());
+    }
+  });
+  return Array.from(symbols);
+}
+
+function marketDataQueryString(symbols, extra) {
+  const params = new URLSearchParams();
+  const cleanSymbols = marketDataSymbols(symbols);
+  if (cleanSymbols.length) params.set("symbols", cleanSymbols.join(","));
+  Object.entries(extra || {}).forEach(([key, value]) => {
+    if (value === undefined || value === null || value === "") return;
+    params.set(key, String(value));
+  });
+  return params.toString();
+}
+
 function loadScript(src) {
   return new Promise((resolve, reject) => {
     const script = document.createElement("script");
@@ -4957,10 +4988,26 @@ function localQuoteForSymbol(payload, symbol) {
   return quotes[code] || quotes[code.toUpperCase()] || null;
 }
 
-async function loadLocalPositionQuotes() {
-  const response = await fetch(`./data/position-quotes.json?ts=${Date.now()}`);
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
+async function loadLocalPositionQuotes(options = {}) {
+  const symbols = marketDataSymbols(options.symbols || summarizeLedger().positions);
+  const query = marketDataQueryString(symbols);
+  const sources = options.preferApi === false
+    ? [{ url: `./data/position-quotes.json?ts=${Date.now()}`, source: "json" }]
+    : [
+        { url: `/api/position-quotes?${query ? `${query}&` : ""}ts=${Date.now()}`, source: "api" },
+        { url: `./data/position-quotes.json?ts=${Date.now()}`, source: "json" }
+      ];
+  let lastError = null;
+  for (const item of sources) {
+    try {
+      const response = await fetch(item.url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return await response.json();
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error("价格数据不可用");
 }
 
 async function fetchPositionQuote(position, localQuotesPayload = null) {
@@ -5083,14 +5130,106 @@ function applyPositionQuotes(payload) {
 
 async function loadPositionQuotesJson() {
   try {
-    const response = await fetch(`./data/position-quotes.json?ts=${Date.now()}`);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const applied = applyPositionQuotes(await response.json());
+    const applied = applyPositionQuotes(await loadLocalPositionQuotes());
     if (applied < 0) return;
     showToast(applied ? `已应用 ${applied} 条价格` : "价格 JSON 已读取，但没有匹配当前持仓代码", applied ? "success" : "info");
   } catch {
     showLocalServiceGuide("quotes");
-    showToast("读取价格 JSON 失败：请先运行 tools/dashboard/update_position_quotes.py", "error");
+    showToast("读取价格 JSON 失败：请先运行 modules/market_data/quotes.py", "error");
+  }
+}
+
+async function loadPositionHistoryFromService(symbols, options = {}) {
+  const days = Number.isFinite(Number(options.days)) ? Number(options.days) : 520;
+  const query = marketDataQueryString(symbols, {
+    days,
+    end_date: options.endDate || options.end_date || ""
+  });
+  const response = await fetch(`/api/position-history?${query ? `${query}&` : ""}ts=${Date.now()}`);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchMarketDataApi(url, options = {}, timeoutMs = 2500) {
+  const request = (key) => fetchWithTimeout(url, {
+    ...options,
+    headers: {
+      ...(options.headers || {}),
+      ...(key ? { "X-App-Key": key } : {})
+    }
+  }, timeoutMs);
+  let response = await request(loadSyncAccessKey());
+  if (response.status !== 401) return response;
+  const key = promptSyncAccessKey();
+  if (!key) return response;
+  return request(key);
+}
+
+async function submitWikiMarketDataRefresh(options = {}) {
+  const params = new URLSearchParams();
+  params.set("days", String(Number.isFinite(Number(options.days)) ? Number(options.days) : 520));
+  if (options.endDate || options.end_date) params.set("end_date", options.endDate || options.end_date);
+  const response = await fetchMarketDataApi(`/api/market-data/refresh-wiki?${params.toString()}&ts=${Date.now()}`, {
+    method: "POST",
+    cache: "no-store"
+  }, 2500);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const payload = await response.json();
+  if (!payload || !payload.job || !payload.job.id) throw new Error("后台任务未返回 job id");
+  return payload.job;
+}
+
+async function fetchMarketDataJob(jobId) {
+  const response = await fetchMarketDataApi(`/api/market-data/jobs/${encodeURIComponent(jobId)}?ts=${Date.now()}`, { cache: "no-store" }, 2500);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const payload = await response.json();
+  if (!payload || !payload.job) throw new Error("后台任务状态不可用");
+  return payload.job;
+}
+
+async function waitForMarketDataJob(jobId, options = {}) {
+  const timeoutMs = Number.isFinite(Number(options.timeoutMs)) ? Number(options.timeoutMs) : 180000;
+  const intervalMs = Number.isFinite(Number(options.intervalMs)) ? Number(options.intervalMs) : 1500;
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const job = await fetchMarketDataJob(jobId);
+    if (job.status === "success") return job;
+    if (job.status === "failed") throw new Error(job.error || "后台刷新失败");
+    await wait(intervalMs);
+  }
+  throw new Error("后台刷新超时");
+}
+
+async function refreshMarketData() {
+  if (marketDataSyncing) {
+    showToast("市场数据正在刷新", "info");
+    return;
+  }
+  marketDataSyncing = true;
+  showToast("已提交后台刷新任务", "info");
+  let applied = 0;
+  try {
+    const job = await submitWikiMarketDataRefresh({ days: 520 });
+    showToast(`后台刷新中：${job.id}`, "info");
+    await waitForMarketDataJob(job.id);
+    const quotePayload = await loadLocalPositionQuotes({ preferApi: false });
+    applied = applyPositionQuotes(quotePayload);
+    if (applied < 0) throw new Error("价格保存失败");
+    localPositionHistoryCache = null;
+    await loadLocalPositionHistoryPayload();
+    await syncDailyHistory({ forceToday: true, render: false });
+    await loadValuationJson({ silent: true, render: false });
+    render();
+    showToast(`市场数据后台刷新完成，应用 ${applied} 条价格`, "success");
+  } catch {
+    showLocalServiceGuide("quotes");
+    showToast("市场数据后台刷新失败：请确认本地服务已启动", "error");
+  } finally {
+    marketDataSyncing = false;
   }
 }
 
@@ -5645,6 +5784,10 @@ document.addEventListener("click", (event) => {
       copyText(positionQuotesCommand, "已复制价格更新命令");
       return;
     }
+    if (action.dataset.action === "refresh-market-data") {
+      refreshMarketData();
+      return;
+    }
     if (action.dataset.action === "open-service-url") {
       window.open(dashboardServiceUrl(), "_blank", "noopener");
       showToast("已打开本地入口；若无法访问，请先运行启动命令", "info");
@@ -5811,10 +5954,17 @@ document.addEventListener("click", (event) => {
 
   if (event.target.closest("#loadValuationJson") || event.target.closest("[data-action='load-valuation-json']")) {
     loadValuationJson();
+    return;
+  }
+
+  if (event.target.closest("#refreshMarketData")) {
+    refreshMarketData();
+    return;
   }
 
   if (event.target.closest("#loadPositionQuotesJson")) {
     loadPositionQuotesJson();
+    return;
   }
 
   if (!event.target.closest(".instrument-combobox")) closeInstrumentSuggestions();
@@ -5886,9 +6036,9 @@ async function loadValuationJson(options = {}) {
     try {
       const response = await fetch(item.url);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      if (!applyValuation(await response.json(), { render: options.render !== false, source: item.source, silent: options.silent })) return;
+      if (!applyValuation(await response.json(), { render: options.render !== false, source: item.source, silent: options.silent })) return false;
       if (!options.silent) showToast(item.source === "api" ? "估值已自动刷新" : "估值 JSON 已读取", "success");
-      return;
+      return true;
     } catch (error) {
       lastError = error;
     }
@@ -5900,6 +6050,7 @@ async function loadValuationJson(options = {}) {
     if (status && !options.silent) status.textContent = `读取失败：运行 ${dashboardServiceCommand} 后访问 ${dashboardServiceUrl()}，或改用导入 JSON`;
     if (status && options.silent) status.textContent = "自动刷新失败";
     if (!options.silent) showToast("估值读取失败：请按页面引导启动本地服务", "error");
+    return false;
   }
 }
 

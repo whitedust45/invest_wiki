@@ -6,10 +6,10 @@ domain: methodology
 topic: [value-investing, intrinsic-value, margin-of-safety]
 tags: [格雷厄姆, 巴菲特, 芒格, 长期主义]
 status: active
-version: 2026-06-18
+version: 2026-07-05
 supersedes: []
 superseded_by: []
-see_also: [intrinsic-value, margin-of-safety, moat, fcf, capital-allocation, buyback, insurance-float, dividend, charlie-munger, overview, growth-investing, momentum, factor-investing, contrarian, mean-reversion, narrative-fallacy, buffett-shareholder-letters-core-value-investing, 2026-06-18-berkshire-official-shareholder-letter-archive, ic-im-roll-discount-strategy, a-share-ten-core-stocks-202605, 2026-05-15-ten-core-stocks-research-report, 2026-05-15-investopedia-mean-reversion, 2026-05-15-investopedia-momentum-investing, 2026-05-15-investopedia-value-investing, 2026-05-15-investopedia-charlie-munger, 2026-05-15-investopedia-contrarian-investing, 2026-05-15-investopedia-growth-investing, kelly-criterion-vs-value-investing]
+see_also: [intrinsic-value, margin-of-safety, moat, fcf, capital-allocation, buyback, insurance-float, dividend, charlie-munger, overview, growth-investing, momentum, factor-investing, contrarian, mean-reversion, narrative-fallacy, static-value-cigar-butt-framework, asset-cushion, positive-cash-inflow, buffett-shareholder-letters-core-value-investing, 2026-06-18-berkshire-official-shareholder-letter-archive, ic-im-roll-discount-strategy, a-share-ten-core-stocks-202605, 2026-05-15-ten-core-stocks-research-report, 2026-05-15-investopedia-mean-reversion, 2026-05-15-investopedia-momentum-investing, 2026-05-15-investopedia-value-investing, 2026-05-15-investopedia-charlie-munger, 2026-05-15-investopedia-contrarian-investing, 2026-05-15-investopedia-growth-investing, kelly-criterion-vs-value-investing]
 sources:
   - type: article
     title: Value Investing Definition, How It Works, Strategies, and Risks
@@ -31,6 +31,9 @@ sources:
     author: Warren E. Buffett
     publisher: Berkshire Hathaway Inc.
     date: 1983-2019
+  - type: personal
+    context: 用户提供的静态价值型烟蒂截图素材，补充格雷厄姆式资产折价路径
+    date: 2026-07-05
 summary: 价值投资是以价格低于内在价值为前提，依靠安全边际、研究与耐心获取长期回报的方法
 ---
 
@@ -52,6 +55,12 @@ summary: 价值投资是以价格低于内在价值为前提，依靠安全边�
 Berkshire 官方历史股东信把这套框架补得更完整：1983 年的经济商誉解释“好生意”为什么重要，1986 年的 [[fcf|所有者收益]] 解释为什么不能只看 GAAP 利润，1984 年的 [[buyback|回购]] 纪律说明价格必须低于 [[intrinsic-value|内在价值]]，1990 年代的 [[insurance-float|浮存金]] 框架说明低成本资金必须以承保纪律为前提。这些材料共同说明，[[value-investing|价值投资]] 是“好生意 + 真实现金收益 + 价格纪律 + 资本配置”的组合，而不是单纯低估值筛选。
 
 在成熟企业语境里，[[dividend|股息]] 也可能是价值实现的一部分，但前提仍然是分红建立在真实自由现金流与合理资本配置之上，而不是把缺乏再投资机会误读成质量优势。
+
+## 格雷厄姆式烟蒂路径
+
+[[cigar-butt-investing|烟蒂投资]] 是 [[value-investing|价值投资]] 中更偏静态资产折价的一支。它不要求公司长期伟大，而要求当前市场价格显著低于可确认资产价值，并且这层折价不会被后续经营持续消耗。
+
+在当前知识库里，这一路径由 [[static-value-cigar-butt-framework|静态价值型烟蒂投资框架]] 承接。其核心不是低 PE 或低 PB，而是先验证 [[asset-cushion|存量资产垫]]，再验证 [[positive-cash-inflow|正现金流入]]，最后等待资产兑现逻辑。它与芒格-巴菲特式“合理价买优秀企业”不同，更接近格雷厄姆式“用清算价值保护本金”的方法。
 
 ## 芒格-巴菲特版本的升级
 

@@ -6,10 +6,10 @@ domain: risk
 topic: [margin-of-safety, intrinsic-value]
 tags: [价值投资, 防御机制, 估值折扣]
 status: active
-version: 2026-06-18
+version: 2026-07-05
 supersedes: []
 superseded_by: []
-see_also: [intrinsic-value, capital-allocation, overview, dcf-model, contrarian, diversification, value-investing, position-sizing, loss-aversion, buffett-shareholder-letters-core-value-investing, 2026-06-18-berkshire-official-shareholder-letter-archive, ic-im-roll-discount-strategy, 2026-05-15-investopedia-value-investing]
+see_also: [intrinsic-value, capital-allocation, overview, dcf-model, contrarian, diversification, value-investing, position-sizing, loss-aversion, asset-cushion, static-value-cigar-butt-framework, buffett-shareholder-letters-core-value-investing, 2026-06-18-berkshire-official-shareholder-letter-archive, ic-im-roll-discount-strategy, 2026-05-15-investopedia-value-investing]
 sources:
   - type: personal
     context: 基于 glossary 定义与当前知识库结构补建基础价值投资概念页
@@ -24,6 +24,9 @@ sources:
     publisher: Berkshire Hathaway Inc.
     url: https://www.berkshirehathaway.com/letters/1992.html
     date: 1992
+  - type: personal
+    context: 用户提供的静态价值型烟蒂截图素材，补充资产负债表安全边际视角
+    date: 2026-07-05
 summary: 安全边际是买入价格低于内在价值所留下的缓冲区，用于对抗估值与现实误差
 ---
 
@@ -49,6 +52,12 @@ summary: 安全边际是买入价格低于内在价值所留下的缓冲区，�
 ## 当前知识库中的用法
 
 这一概念页是价值投资入门路径的核心节点。后续无论是企业分析、估值模型，还是组合决策，都应回答同一个问题：当前价格相对价值是否留出了足够缓冲？
+
+## 资产负债表安全边际
+
+静态烟蒂策略提供了一种更硬的 [[margin-of-safety|安全边际]] 来源：[[asset-cushion|存量资产垫]]。它不先预测未来利润，而是先问公司当前可变现资产扣除真实负债后，是否已经接近或大于市值。
+
+这类安全边际比纯估值倍数更可核验，但也有自己的陷阱：资产可能受限、应收和存货可能折价、负债可能被低估，且公司可能在等待资产兑现期间继续消耗现金。因此它必须与 [[positive-cash-inflow|正现金流入]] 联用，不能只看低 PB 或账面现金。
 
 ## 与当前素材的连接
 
