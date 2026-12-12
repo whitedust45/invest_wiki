@@ -97,3 +97,23 @@ class LocalLedgerTests(unittest.TestCase):
                 method = "POST" if "refresh-wiki" in path else "GET"
                 with patch.object(ledger.subprocess, "run", return_value=ledger.subprocess.CompletedProcess([], 0)):
                     self.assertEqual(self.request(path, method)[0], 400)
+    def test_dividend_api_is_local_key_protected_and_disjoint_from_ledger(self):
+        import os
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, {"INVEST_ALERT_HOME": home}))
+        root = "/api/dividend-alerts"
+        item = {"symbol": "600036", "limits": {"pe": {"low": "8"}}}
+        self.handler.config = ledger.SyncConfig("", "", "", "", "", "key", "127.0.0.1", 8775)
+        self.assertEqual(self.request(root)[0], 401)
+        headers = {"X-App-Key": "key"}
+        self.assertEqual(self.request(root, **headers)[0], 200)
+        self.assertEqual(self.request(root + "/save", "POST", {}, **headers)[0], 400)
+        status, _, data = self.request(root + "/save", "POST", item, **headers)
+        self.assertEqual(status, 200)
+        rule, = json.loads(data)["rules"]
+        self.assertEqual(rule["symbol"], "600036")
+        self.assertEqual(self.request(root + "/save", "POST", item, **headers)[0], 409)
+        self.assertEqual(self.request(root + "/run", "POST", {}, **headers)[0], 404)
+        self.assertEqual(self.request(root + "/remove", "POST", rule, **headers)[0], 200)
+        self.assertEqual(json.loads(self.request(root, **headers)[2])["rules"], [])
+        self.assertTrue(json.loads(self.request("/api/ledger", **headers)[2])["empty"])

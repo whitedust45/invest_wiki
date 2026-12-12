@@ -24,6 +24,7 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
+from modules.dividend_alerts import api as alert_api  # noqa: E402
 from modules.market_data import api as market_api  # noqa: E402
 
 symbols_from_query = market_api.symbols_from_query
@@ -444,6 +445,9 @@ class SyncHandler(SimpleHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path
         if not self.allow_api(path):
             return
+        if path == "/api/dividend-alerts":
+            self.handle_alert_request("status")
+            return
         if path == "/api/market-data/watchlist":
             self.handle_market_data_watchlist()
             return
@@ -483,6 +487,9 @@ class SyncHandler(SimpleHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path
         if not self.allow_api(path):
             return
+        if path in {"/api/dividend-alerts/save", "/api/dividend-alerts/remove", "/api/dividend-alerts/preview"}:
+            self.handle_alert_request(path.rsplit("/", 1)[1])
+            return
         if path == "/api/market-data/refresh-wiki":
             self.handle_market_data_refresh_wiki()
             return
@@ -497,14 +504,14 @@ class SyncHandler(SimpleHTTPRequestHandler):
     def do_PUT(self) -> None:  # noqa: N802
         self.do_POST()
 
-    def read_json_body(self) -> Any:
+    def read_json_body(self, limit=MAX_JSON_BYTES) -> Any:
         try:
             content_length = int(self.headers.get("Content-Length", "0"))
         except ValueError as error:
             raise ValueError("invalid Content-Length") from error
         if content_length <= 0:
             raise ValueError("empty request body")
-        if content_length > MAX_JSON_BYTES:
+        if content_length > limit:
             raise OverflowError("request body is too large")
         raw_body = self.rfile.read(content_length)
         return json.loads(raw_body.decode("utf-8"))
@@ -539,6 +546,15 @@ class SyncHandler(SimpleHTTPRequestHandler):
         if not self.config.app_access_key:
             return True
         return self.require_app_key()
+
+    def handle_alert_request(self, action: str) -> None:
+        try:
+            data = self.read_json_body(limit=16384) if action != "status" else None
+        except (ValueError, OverflowError):
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "message": "监控请求无效或过长"})
+            return
+        response = alert_api.request(action, data)
+        self.send_json(HTTPStatus(response.get("status", 200)), response)
 
     def handle_ic_im_valuation(self) -> None:
         try:
