@@ -25,6 +25,7 @@ if __package__ in {None, ""}:
 
 
 from modules.dividend_alerts import api as alert_api  # noqa: E402
+from modules.ledger import wiki  # noqa: E402
 from modules.market_data import api as market_api  # noqa: E402
 
 symbols_from_query = market_api.symbols_from_query
@@ -376,6 +377,7 @@ class SyncHandler(SimpleHTTPRequestHandler):
     # Static requests include HEAD. Files are explicitly public, never entire directories.
     PUBLIC_ASSETS = frozenset({
         "index.html", "index-desktop.html", "app.js", "styles.css", "styles.desktop.css",
+        "workspace.js", "workspace.css", "landscape.svg", "alerts.css", "alerts.js", "wiki.css", "wiki.js",
         "data/position-quotes.json", "data/position-history.json", "data/ic-im-valuation.json",
         "data/dividend-watchlist-defaults.json",
     })
@@ -444,6 +446,9 @@ class SyncHandler(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         path = urllib.parse.urlsplit(self.path).path
         if not self.allow_api(path):
+            return
+        if path == "/api/wiki":
+            self.handle_wiki_query()
             return
         if path == "/api/dividend-alerts":
             self.handle_alert_request("status")
@@ -546,6 +551,18 @@ class SyncHandler(SimpleHTTPRequestHandler):
         if not self.config.app_access_key:
             return True
         return self.require_app_key()
+
+    def handle_wiki_query(self) -> None:
+        try:
+            params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True,
+                                           max_num_fields=3, errors="strict")
+            if params.keys() - {"id", "kind", "q"} or any(len(values) != 1 for values in params.values()):
+                raise ValueError()
+            result = wiki.query(page_id=params.get("id", [""])[0], kind=params.get("kind", [""])[0],
+                                q=params.get("q", [""])[0])
+        except ValueError:
+            result = {"ok": False, "status": 400, "message": "检索参数无效"}
+        self.send_json(HTTPStatus(result.get("status", 200)), result)
 
     def handle_alert_request(self, action: str) -> None:
         try:

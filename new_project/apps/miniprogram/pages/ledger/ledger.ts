@@ -236,7 +236,17 @@ interface OptionTransactionCreateRequest {
   strategyKey?: StrategyKey;
 }
 
+const workspaces = [
+  {key:"trade", label:"现货"}, {key:"cash", label:"资金与分红"},
+  {key:"history", label:"流水"}, {key:"accounts", label:"账户"},
+  {key:"futures", label:"期货"}, {key:"option", label:"期权"},
+  {key:"corporate", label:"公司行为"}, {key:"tools", label:"数据管理"}
+] as const;
+type Workspace = typeof workspaces[number]["key"];
+
 interface LedgerPageData {
+  workspaces:typeof workspaces;
+  workspace:Workspace;
   loading: boolean;
   loadingTransactions: boolean;
   loadingTransactionDetail: boolean;
@@ -383,6 +393,8 @@ interface LedgerPageData {
 }
 
 interface LedgerPageMethods {
+  selectWorkspace(event: WechatMiniprogram.TouchEvent):void;
+  resetCorrectionPreviews():void;
   loadAccounts(): Promise<void>;
   loadTransactions(append?: boolean): Promise<void>;
   loadMoreTransactions(): Promise<void>;
@@ -505,6 +517,7 @@ interface LedgerPageMethods {
 
 Page<LedgerPageData, LedgerPageMethods>({
   data: {
+    workspaces, workspace:"trade",
     loading: true,
     loadingTransactions: true,
     loadingTransactionDetail: false,
@@ -662,12 +675,18 @@ Page<LedgerPageData, LedgerPageMethods>({
       this.setData({instrumentId: storedInstrumentId});
     }
     const strategyKey = wx.getStorageSync("investment.strategyDraftKey") as StrategyKey;
-    if (isStrategyKey(strategyKey)) {
-      this.setData({strategyKey});
+    if (!this.data.correctionTargetTransactionId && isStrategyKey(strategyKey) && strategyKey !== this.data.strategyKey) {
+      const workspace = strategyKey === "IC_IM" ? "futures" : strategyKey === "DEEP_PUT" ? "option" : "trade";
+      this.setData({strategyKey,workspace});
     }
     this.loadAccounts();
     this.loadTransactions();
     this.loadSnapshots();
+  },
+
+  selectWorkspace(event) {
+    const selected = workspaces.find(item=>item.key === event.currentTarget.dataset.section);
+    if (selected) this.setData({workspace:selected.key});
   },
 
   clearStrategyContext() {
@@ -698,6 +717,8 @@ Page<LedgerPageData, LedgerPageMethods>({
         : Math.min(this.data.futuresRollOpenAccountIndex, tradeAccounts.length - 1);
       this.setData({
         accounts: response.items,
+        workspace: !tradeAccounts.length && this.data.workspace === "trade" && !this.data.correctionTargetTransactionId
+          ? "accounts" : this.data.workspace,
         transactionAccountFilterIds: ["", ...response.items.map((account) => account.accountId)],
         transactionAccountFilterNames: ["全部现金账户", ...response.items.map((account) =>
           `${account.displayName} · ${account.currency}`)],
@@ -991,17 +1012,38 @@ Page<LedgerPageData, LedgerPageMethods>({
     if (!transaction || !transaction.replaceable || this.data.correctingTransaction) {
       return;
     }
+    if ([this.data.cashFlowSubmissionState, this.data.submissionState, this.data.corporateActionSubmissionState]
+        .some(state => state === "SUBMITTING" || state === "RETRYABLE_ERROR")
+        || this.data.cashFlowPreviewing || this.data.previewing || this.data.corporateActionPreviewing) {
+      this.setData({errorMessage:"请先完成正在预览或待重试的记账操作"});
+      return;
+    }
+    this.resetCorrectionPreviews();
+    const tradeIndex = this.data.tradeTypes.findIndex(type => type === transaction.transactionType);
+    const cashIndex = this.data.cashFlowTypes.findIndex(type => type === transaction.transactionType);
     this.setData({
+      workspace:tradeIndex >= 0 ? "trade" : cashIndex >= 0 ? "cash" : "corporate",
+      tradeTypeIndex:tradeIndex >= 0 ? tradeIndex : this.data.tradeTypeIndex,
+      cashFlowTypeIndex:cashIndex >= 0 ? cashIndex : this.data.cashFlowTypeIndex,
       correctionTargetTransactionId: transaction.transactionId,
       correctionTargetType: transaction.typeLabel,
       strategyKey: transaction.strategyKey || "",
       selectedTransaction: null,
       errorMessage: ""
     });
+    wx.pageScrollTo({scrollTop:0, duration:0});
     wx.showToast({title: "请录入替代事实并先预览", icon: "none"});
   },
 
+  resetCorrectionPreviews() {
+    this.resetPreview({});
+    this.resetCashFlowPreview({});
+    this.resetCorporateActionPreview({});
+  },
+
   cancelReplacement() {
+    if (this.data.submitting || this.data.cashFlowSubmitting || this.data.corporateActionSubmitting) return;
+    this.resetCorrectionPreviews();
     this.setData({correctionTargetTransactionId: "", correctionTargetType: "", errorMessage: ""});
   },
 

@@ -1,14 +1,10 @@
-.login-header {
-  margin-top: 80rpx;
-}
-
-.form-card {
-  display: flex;
-  flex-direction: column;
-  margin-top: 36rpx;
-  padding: 30rpx;
-}
-
-.field {
-  margin-top: 0;
-}
+.login-page { padding: 50rpx 34rpx; }
+.login-banner { background: linear-gradient(105deg, #0d483f, #266558); color: #fff; border-radius: 36rpx; overflow: hidden; padding: 70rpx 42rpx; position: relative; }
+.login-illustration { position: absolute; bottom: 0; right: 0; height: 100%; width: 123%; }
+.login-title { position: relative; font-size: 52rpx; font-weight: 650; }
+.login-note { position: relative; font-size: 25rpx; color: #e3f0e9; margin-top: 14rpx; }
+.form-card { margin-top: 28rpx; padding: 36rpx; }
+.form-card .section-title { margin-bottom: 30rpx; }
+.form-card .field-label { margin-top: 24rpx; }
+.form-card .primary-button { margin-top: 42rpx; width: 100%; min-height: 90rpx; }
+.login-help { padding: 24rpx; font-size: 24rpx; }

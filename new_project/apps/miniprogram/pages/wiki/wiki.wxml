@@ -1,0 +1,50 @@
+<view class="page-shell knowledge">
+  <view wx:if="{{errorMessage}}" class="error-message">{{errorMessage}}</view>
+  <block wx:if="{{!article}}">
+    <view class="search-box">
+      <input type="text" confirm-type="search" class="field" disabled="{{busy}}" value="{{query}}" maxlength="120" placeholder="公司、代码、概念或正文" bindinput="onQuery" bindconfirm="search" />
+      <button class="primary-button" loading="{{busy}}" disabled="{{busy}}" bindtap="search">搜索</button>
+    </view>
+    <scroll-view class="kinds" scroll-x>
+      <button wx:for="{{filters}}" wx:key="key" class="kind {{item.key === kind ? 'selected-kind' : ''}}" data-key="{{item.key}}" disabled="{{busy}}" bindtap="filter">{{item.text}}</button>
+    </scroll-view>
+    <view class="card">
+      <view class="muted" wx:if="{{busy}}">正在读取…</view>
+      <view class="muted" wx:elif="{{items.length}}">共 {{items.length}} 篇</view>
+      <view class="muted" wx:elif="{{!errorMessage}}">没有找到相关文档，请换个关键词或分类。</view>
+      <view class="muted" wx:if="{{skipped}}">{{skipped}} 篇文档未能读取</view>
+      <block wx:for="{{items}}" wx:key="id">
+        <view wx:if="{{index < limit}}" class="wiki-result" role="button" data-id="{{item.id}}" bindtap="openPage">
+          <view class="wiki-title">{{item.title}}</view>
+          <view class="muted">{{item.summary}}</view><view class="source-date">{{item.version}}</view>
+        </view>
+      </block>
+      <button wx:if="{{items.length > limit}}" class="secondary-button" bindtap="more">查看下 20 篇</button>
+    </view>
+  </block>
+  <block wx:else>
+    <view class="back-link" role="button" bindtap="backToList">‹ 返回检索</view>
+    <view class="card">
+      <view class="source-date">更新于 {{article.version}} <text wx:if="{{article.effective_date}}"> · 资料日期 {{article.effective_date}}</text></view>
+      <view class="article-title">{{article.title}}</view>
+      <navigator wx:if="{{ticker}}" class="secondary-button" url="/pages/alerts/alerts?symbol={{ticker}}">设置收盘提醒</navigator>
+      <view wx:if="{{article.status === 'deprecated'}}" class="warning-message">本文已被替代，请查阅更新版本。</view>
+      <view class="muted date-note">文中的估值与价格以原文日期为准。</view>
+      <view wx:for="{{paragraphs}}" wx:key="index" class="article-line article-{{item.style}}"><text user-select>{{item.content}}</text></view>
+      <view class="section-title source-heading">资料来源 · {{article.sources.length}}</view>
+      <view wx:for="{{article.sources}}" wx:key="index" class="wiki-source">
+        <view>{{item.title || item.context || item.type}}</view>
+        <view class="muted">{{item.author || item.publisher || ''}} {{item.date || ''}}</view>
+        <text wx:if="{{item.url}}" user-select class="source-link">{{item.url}}</text>
+      </view>
+    </view>
+    <view wx:if="{{article.links.length}}" class="card related-list">
+      <view class="section-title">相关页面</view>
+      <view wx:for="{{article.links}}" wx:key="id" class="related" role="button" data-id="{{item.id}}" bindtap="openPage">{{item.title}}</view>
+    </view>
+    <view wx:if="{{article.backlinks.length}}" class="card related-list">
+      <view class="section-title">引用本文</view>
+      <view wx:for="{{article.backlinks}}" wx:key="id" class="related" role="button" data-id="{{item.id}}" bindtap="openPage">{{item.title}}</view>
+    </view>
+  </block>
+</view>

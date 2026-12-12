@@ -32,7 +32,7 @@ const moduleConfigs = {
     accent: "income",
     icon: "income",
     entryTitle: "记录一笔现金流资产",
-    symbolPlaceholder: "如 000568 / 000858 / 红利ETF / 现金",
+    symbolPlaceholder: "如 600036",
     notePlaceholder: "股息来源、买入理由、资产类别和仓位纪律",
     focus: ["股息覆盖", "6-12个月现金垫", "高分红股票与A股同源风险"]
   },
@@ -184,7 +184,7 @@ const defaultSettings = {
 };
 
 let currentTab = "overview";
-let currentSubpage = "full";
+let currentSubpage = "home";
 let editingId = null;
 let dailyHistorySyncing = false;
 const ledgerFilters = {};
@@ -222,6 +222,7 @@ const dashboardServiceBaseUrl = window.location.protocol === "file:"
 
 const subpageLabels = {
   overview: {
+    home: "总览",
     full: "全部总览",
     snapshot: "净值快照",
     cash: "现金池",
@@ -239,9 +240,10 @@ const subpageLabels = {
     activity: "最近流水"
   },
   module: {
+    alerts: "收盘提醒",
     full: "全部总览",
     overview: "模块概览",
-    entry: "记录录入",
+    entry: "记一笔",
     buckets: "持仓分布",
     add: "加仓测算",
     valuation: "持仓估值",
@@ -250,7 +252,7 @@ const subpageLabels = {
 };
 
 function today() {
-  return new Date().toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date());
 }
 
 function parseDate(value) {
@@ -757,7 +759,7 @@ function ledgerBackupPanel(ledger) {
     <section class="backup-panel" id="ledgerBackupPanel">
       <div class="section-head">
         <h2>本地备份</h2>
-        <span>localStorage 主存 / SQLite 镜像</span>
+        <span>浏览器与 SQLite</span>
       </div>
       <div class="backup-summary">
         <article>
@@ -1839,7 +1841,7 @@ function allocationRows(items) {
 
 function allocationAdviceTable(title, subtitle, items) {
   return `
-    <div class="table-wrap allocation-advice">
+    <div class="table-wrap allocation-advice" tabindex="0" role="region" aria-label="${escapeHtml(title)}">
       <h2>${escapeHtml(title)}</h2>
       <p class="notice">${escapeHtml(subtitle)}</p>
       <table>
@@ -1884,7 +1886,7 @@ function normalizeSubpage(tab, subpage) {
 }
 
 function activeSubpage() {
-  return isDesktopMode() ? normalizeSubpage(currentTab, currentSubpage) : "full";
+  return normalizeSubpage(currentTab, currentSubpage);
 }
 
 function subpageLabel(tab, subpage = activeSubpage()) {
@@ -1893,7 +1895,7 @@ function subpageLabel(tab, subpage = activeSubpage()) {
 }
 
 function mobileSectionNav(tab) {
-  if (isDesktopMode()) return "";
+  if (isDesktopMode() || activeSubpage() !== "full") return "";
   const itemsByGroup = {
     overview: [
       ["现金", ".cash-pool-panel"],
@@ -1927,39 +1929,38 @@ function mobileSectionNav(tab) {
   `;
 }
 
-function updateNavigationState() {
-  const subpage = activeSubpage();
-  document.querySelectorAll(".nav-item").forEach((button) => {
-    button.classList.toggle("is-active", button.dataset.tab === currentTab);
-  });
-  document.querySelectorAll(".desktop-nav-group").forEach((group) => {
-    group.classList.toggle("is-open", group.dataset.navGroup === currentTab);
-  });
-  document.querySelectorAll(".desktop-subitem").forEach((button) => {
-    button.classList.toggle("is-active", button.dataset.tab === currentTab && normalizeSubpage(currentTab, button.dataset.subpage || "full") === subpage);
-  });
-}
-
-function setActiveTab(tab, subpage = "full") {
+function setActiveTab(tab, subpage = "full", context = {}) {
   currentTab = tab;
   currentSubpage = normalizeSubpage(tab, subpage);
   editingId = null;
-  updateNavigationState();
-  render();
+  render(context);
   window.scrollTo({ top: 0, left: 0, behavior: "auto" });
 }
 
-function render() {
+function renderIfIdle() {
+  // Repainting replaces form nodes. Preserve an unfinished edit through async updates and keyboard resizes.
+  if (editingId || appRoot.querySelector("form[data-draft], form:focus-within, dialog[open]")) return;
+  render();
+}
+
+function render(context = {}) {
   const config = moduleConfigs[currentTab] || moduleConfigs.overview;
   currentSubpage = normalizeSubpage(currentTab, currentSubpage);
-  updateNavigationState();
   const subpage = activeSubpage();
-  const isFullOverview = subpage === "full";
+  const isFullOverview = subpage === "full" && currentTab !== "wiki";
   appRoot.classList.toggle("overview-layout", currentTab === "overview" && isFullOverview);
   appRoot.classList.toggle("module-overview-layout", currentTab !== "overview" && currentTab !== "reports" && isFullOverview);
   appRoot.classList.toggle("report-overview-layout", currentTab === "reports" && isFullOverview);
-  pageTitle.textContent = isDesktopMode() && subpage !== "full" ? `${config.title} - ${subpageLabel(currentTab, subpage)}` : config.title;
-  if (currentTab === "overview") renderOverview(subpage);
+  const home = currentTab === "overview" && subpage === "home";
+  pageTitle.textContent = home ? "资产总览" : currentTab === "overview" ? subpageLabel(currentTab, subpage) : config.title;
+  const alerts = currentTab === "dividend" && subpage === "alerts";
+  if (alerts) pageTitle.textContent = "收盘提醒";
+  if (currentTab === "wiki") pageTitle.textContent = "投资知识库";
+  Workspace.update(currentTab, subpage);
+  if (home) Workspace.home();
+  else if (alerts) DividendAlerts.mount(appRoot, context.monitor);
+  else if (currentTab === "wiki") WikiReader.mount(appRoot, context.query);
+  else if (currentTab === "overview") renderOverview(subpage);
   else if (currentTab === "reports") renderReports(subpage);
   else renderLedgerModule(config, subpage);
   renderLocalServiceGuide();
@@ -2145,10 +2146,9 @@ function cashPoolPanel(ledger, data) {
         <article>
           <span>记账规则</span>
           <strong>买入自动扣款</strong>
-          <small>转入/转出只在这里登记；模块买入会自动划走现金。</small>
+          <small>转入和转出在此登记，买入时自动扣款。</small>
         </article>
       </div>
-      ${allocationAdviceTable("现金池分配提示", `按当前现金池 ${yuan(distributableCash)} 做缺口优先分配；高分红/防守现金流采用明显激进子资产配方。`, cashAdvice)}
       <form id="cashTransferForm" class="cash-transfer-form" novalidate>
         <label>日期<input type="date" name="date" value="${escapeHtml(today())}" required /></label>
         <label>动作<select name="action"><option value="deposit">转入</option><option value="withdraw">转出</option></select></label>
@@ -2157,6 +2157,7 @@ function cashPoolPanel(ledger, data) {
         <div class="form-error" data-entry-errors hidden></div>
         <div class="form-actions"><button type="submit">记录转账</button></div>
       </form>
+      ${allocationAdviceTable("现金池分配提示", `按当前现金池 ${yuan(distributableCash)} 做缺口优先分配；高分红/防守现金流采用明显激进子资产配方。`, cashAdvice)}
       ${rows ? `<div class="table-wrap cash-transfer-history"><table><thead><tr><th>日期</th><th>动作</th><th>金额</th><th>备注</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="notice">还没有全局转账记录。</p>`}
     </section>
   `;
@@ -2598,28 +2599,12 @@ function overviewStrategyCards(data, calc) {
         <div class="strategy-title">${moduleIcon(card.icon, card.title)}<h3>${escapeHtml(card.title)}</h3></div>
         <span>${escapeHtml(card.status)}</span>
       </div>
-      ${strategyMiniVisual(card.key)}
       <strong>${escapeHtml(card.value)}</strong>
       <p>${escapeHtml(card.meta)}</p>
       <small>${escapeHtml(card.hint)}</small>
+      <button type="button" class="text-link" data-tab="${escapeHtml(card.key)}" data-subpage="overview">查看策略 ›</button>
     </article>
   `);
-}
-
-function strategyMiniVisual(key) {
-  const maps = {
-    dividend: `<path d="M18 76V50h24v26M66 76V34h24v42M114 76V22h24v54" /><path d="M20 26c24 10 44 8 64-6s36-10 54 4" />`,
-    qqq: `<path d="M18 72C38 68 42 38 62 46s30 26 48-2 30-34 48-18" /><path d="M18 58C50 56 82 50 116 42s34-8 44-6" />`,
-    put: `<path d="M18 72H66L96 48L144 26L164 22" /><path d="M18 24c34 8 56 22 78 44s42 18 70 8" /><path d="M66 18V76" />`,
-    ic: `<path d="M22 28h46v24h44v24h50" /><circle cx="22" cy="28" r="5" /><circle cx="68" cy="52" r="5" /><circle cx="112" cy="76" r="5" /><path d="M26 86h132" />`
-  };
-  return `
-    <svg class="strategy-spark" viewBox="0 0 180 96" aria-hidden="true" focusable="false">
-      <rect x="0" y="0" width="180" height="96" rx="14" />
-      <path class="spark-grid" d="M18 76H162M18 52H162M18 28H162" />
-      <g>${maps[key] || maps.dividend}</g>
-    </svg>
-  `;
 }
 
 function settingsForm(settings) {
@@ -3262,7 +3247,7 @@ function moduleFocusPanel(config, data, calc, entries, totals) {
         ${metric("高分红股票", yuan(data.highDividend), "股票标的统一归到这一类", data.highDividend > 0 ? "status-good" : "status-warn")}
         ${metric("流动安全垫", `${format(calc.liquidMonths)} 月`, "现金 + 类现金", classify(calc.liquidMonths, 12, 6))}
         <article class="focus-card">
-          <h3>这个模块只问三件事</h3>
+          <h3>复核重点</h3>
           <ol>${focusItems}</ol>
         </article>
         <article class="focus-card focus-wide">
@@ -3436,91 +3421,35 @@ function icBasisDetailTable(payload) {
 }
 
 function moduleVisual(module, data, calc) {
-  if (module === "dividend") {
-    const divPct = Math.min(100, Math.max(0, calc.divCoverage));
-    return `
-      <article class="visual-card visual-income">
-        <div class="visual-head">${moduleIcon("income", "高分红")}<div><h3>现金流瀑布</h3><p>生活现金垫先兜底，股息再抬高舒适度。</p></div></div>
-        <svg class="visual-svg" viewBox="0 0 420 220" role="img" aria-label="高分红现金流示意图">
-          <rect class="svg-bg" x="0" y="0" width="420" height="220" rx="18" />
-          <path class="svg-grid" d="M42 172H378M42 128H378M42 84H378" />
-          <rect class="svg-bar income-a" x="58" y="122" width="54" height="58" rx="8" />
-          <rect class="svg-bar income-b" x="138" y="94" width="54" height="86" rx="8" />
-          <rect class="svg-bar income-c" x="218" y="${180 - Math.min(112, divPct)}" width="54" height="${Math.min(112, divPct)}" rx="8" />
-          <path class="svg-line income-line" d="M56 92C112 86 132 64 174 74S246 110 286 82s64-38 92-22" />
-          <circle class="svg-dot" cx="378" cy="60" r="7" />
-          <text x="58" y="199">现金</text><text x="138" y="199">逆回购</text><text x="218" y="199">股息</text>
-          <text class="svg-big" x="304" y="118">${escapeHtml(pct(calc.divCoverage))}</text>
-          <text class="svg-small" x="304" y="142">股息覆盖</text>
-        </svg>
-      </article>
-    `;
-  }
-  if (module === "qqq") {
-    const qqqPct = Math.min(16, Math.max(0, calc.qqqPct));
-    return `
-      <article class="visual-card visual-growth">
-        <div class="visual-head">${moduleIcon("trend", "QQQ")}<div><h3>右尾趋势仪表</h3><p>QQQ 是长期右尾，QLD 只在趋势确认后加速。</p></div></div>
-        <svg class="visual-svg" viewBox="0 0 420 220" role="img" aria-label="QQQ 趋势与120日均线示意图">
-          <rect class="svg-bg" x="0" y="0" width="420" height="220" rx="18" />
-          <path class="svg-grid" d="M42 172H378M42 128H378M42 84H378" />
-          <path class="svg-ma" d="M44 150C92 146 124 139 162 136S232 130 274 112s68-30 104-26" />
-          <path class="svg-line growth-line" d="M44 164C82 158 102 112 136 128s55 38 84 8 42-62 82-52 52-10 76-34" />
-          <circle class="svg-dot" cx="378" cy="50" r="7" />
-          <rect class="range-track" x="58" y="184" width="300" height="12" rx="6" />
-          <rect class="range-fill" x="58" y="184" width="${Math.min(300, (qqqPct / 16) * 300)}" height="12" rx="6" />
-          <text x="58" y="211">0%</text><text x="146" y="211">5%</text><text x="240" y="211">10%</text><text x="326" y="211">16%</text>
-          <text class="svg-big" x="66" y="76">${escapeHtml(pct(calc.qqqPct))}</text>
-          <text class="svg-small" x="66" y="100">当前右尾仓</text>
-          <text class="svg-label" x="272" y="132">120日均线</text>
-        </svg>
-      </article>
-    `;
-  }
-  if (module === "put") {
-    const used = Math.min(100, Math.max(0, calc.putPct * 50));
-    return `
-      <article class="visual-card visual-protection">
-        <div class="visual-head">${moduleIcon("shield", "深度Put")}<div><h3>黑天鹅保护曲线</h3><p>保费可归零，但极端下跌时组合不能归零。</p></div></div>
-        <svg class="visual-svg" viewBox="0 0 420 220" role="img" aria-label="深度虚值 Put 保护曲线示意图">
-          <rect class="svg-bg" x="0" y="0" width="420" height="220" rx="18" />
-          <path class="svg-grid" d="M42 172H378M42 128H378M42 84H378" />
-          <path class="put-area" d="M54 176L136 176L206 132L302 78L372 62L372 176Z" />
-          <path class="svg-line put-line" d="M54 176H136L206 132L302 78L372 62" />
-          <path class="svg-ma" d="M54 62C124 76 168 104 204 132s80 40 168 44" />
-          <line class="strike-line" x1="136" y1="48" x2="136" y2="180" />
-          <text class="svg-label" x="105" y="42">行权价</text>
-          <text class="svg-big" x="248" y="142">${escapeHtml(pct(calc.putPct))}</text>
-          <text class="svg-small" x="248" y="166">保费 / 总资产</text>
-          <rect class="range-track" x="58" y="190" width="300" height="10" rx="5" />
-          <rect class="range-fill put-fill" x="58" y="190" width="${Math.min(300, used * 3)}" height="10" rx="5" />
-        </svg>
-      </article>
-    `;
-  }
-  if (module === "ic") {
-    const poolPct = Math.min(100, Math.max(0, data.futuresPool));
-    return `
-      <article class="visual-card visual-futures">
-        <div class="visual-head">${moduleIcon("futures", "IC/IM")}<div><h3>贴水与保证金雷达</h3><p>低估、贴水、保证金安全垫必须一起看。</p></div></div>
-        <svg class="visual-svg" viewBox="0 0 420 220" role="img" aria-label="IC IM 期货贴水和资金池示意图">
-          <rect class="svg-bg" x="0" y="0" width="420" height="220" rx="18" />
-          <path class="svg-grid" d="M42 172H378M42 128H378M42 84H378" />
-          <path class="basis-ladder" d="M68 72H158V104H220V136H288V168H360" />
-          <circle class="svg-dot" cx="68" cy="72" r="6" /><circle class="svg-dot" cx="158" cy="104" r="6" /><circle class="svg-dot" cx="220" cy="136" r="6" /><circle class="svg-dot" cx="288" cy="168" r="6" />
-          <rect class="risk-ring" x="72" y="132" width="72" height="44" rx="10" />
-          <rect class="range-track" x="176" y="184" width="178" height="12" rx="6" />
-          <rect class="range-fill futures-fill" x="176" y="184" width="${Math.min(178, (poolPct / 100) * 178)}" height="12" rx="6" />
-          <text class="svg-big" x="62" y="112">${escapeHtml(pct(data.icPb))}</text>
-          <text class="svg-small" x="62" y="128">IC PB</text>
-          <text class="svg-big" x="176" y="166">${escapeHtml(yuan(data.futuresPool))}</text>
-          <text class="svg-small" x="176" y="181">资金池 / 100万</text>
-          <text class="svg-label" x="296" y="62">近月</text><text class="svg-label" x="322" y="164">远月</text>
-        </svg>
-      </article>
-    `;
-  }
-  return "";
+  const definitions = {
+    dividend: ["income", "现金与高分红", [
+      ["硬现金", data.hardCash], ["类现金", data.reverseRepo], ["高分红股票", data.highDividend]
+    ]],
+    qqq: ["trend", "持仓构成", [
+      ["QQQ", data.bucketTotals?.QQQ || 0], ["QLD", data.bucketTotals?.QLD || 0]
+    ]],
+    put: ["shield", "保费预算", [
+      ["当前保费", data.spyPutBudget], ["预算目标", calc.putBudgetTarget]
+    ]],
+    ic: ["futures", "期货资金", [
+      ["账户权益", data.futuresEquity], ["占用保证金", data.usedMargin]
+    ]]
+  };
+  if (!definitions[module]) return "";
+  const [glyph, title, rows] = definitions[module];
+  const maximum = Math.max(0, ...rows.map(([, amount]) => Number.isFinite(amount) ? amount : 0));
+  return `
+    <article class="visual-card value-comparison">
+      <div class="visual-head">${moduleIcon(glyph, title)}<h3>${title}</h3></div>
+      ${rows.map(([label, amount]) => {
+        const length = maximum > 0 && Number.isFinite(amount) ? 100 * Math.max(0, amount) / maximum : 0;
+        return `<div class="comparison-row">
+          <span>${label}</span><strong>${escapeHtml(yuan(amount))}</strong>
+          <i aria-hidden="true" style="--amount: ${length}%"></i>
+        </div>`;
+      }).join("")}
+    </article>
+  `;
 }
 
 function miniBars(items) {
@@ -3770,14 +3699,14 @@ function entryForm(config, entry = null) {
   const marginYuan = data.margin ? chartValue(yuanFromWan(data.margin)) : "";
   const quantityLabel = isFutures ? "手数" : "数量（股/份）";
   const priceLabel = isFutures ? "指数点位" : "价格（元）";
-  const amountHint = data.amount ? `${escapeHtml(yuan(data.amount))}` : "买卖按数量 × 价格自动计算；分红/利息手填";
+  const amountHint = data.amount ? `${escapeHtml(yuan(data.amount))}` : "买卖自动计算，分红和利息手填";
   const contractHint = isFutures ? futuresContractHint(data.symbol || "") : "";
   return `
     <form id="entryForm" class="entry-form" data-module="${escapeHtml(config.module)}" data-id="${escapeHtml(data.id || "")}" novalidate>
       <label>日期<input type="date" name="date" value="${escapeHtml(data.date || today())}" required /></label>
       <label>分类<select name="bucket">${config.buckets.map((bucket) => `<option value="${escapeHtml(bucket)}" ${bucket === data.bucket ? "selected" : ""}>${escapeHtml(bucket)}</option>`).join("")}</select></label>
       <label>动作<select name="action">${actionOptions.map(([value, label]) => `<option value="${escapeHtml(value)}" ${value === data.action ? "selected" : ""}>${escapeHtml(label)}</option>`).join("")}</select></label>
-      <label class="instrument-combobox">标的名称<input name="name" data-instrument-field="name" value="${escapeHtml(displayName)}" data-auto-name="${autoName ? "true" : "false"}" placeholder="先选名称，代码会自动带出" autocomplete="off" />${instrumentSuggestionList(config.module, "name")}</label>
+      <label class="instrument-combobox">标的名称<input name="name" data-instrument-field="name" value="${escapeHtml(displayName)}" data-auto-name="${autoName ? "true" : "false"}" placeholder="按名称查找" autocomplete="off" />${instrumentSuggestionList(config.module, "name")}</label>
       <label class="instrument-combobox">标的代码<input name="symbol" data-instrument-field="symbol" value="${escapeHtml(data.symbol || "")}" placeholder="${escapeHtml(config.symbolPlaceholder || "如 QQQ / IC2609")}" autocomplete="off" />${instrumentSuggestionList(config.module, "symbol")}</label>
       <label>${quantityLabel}<input type="number" name="quantity" min="1" step="1" value="${escapeHtml(data.quantity || "")}" /></label>
       <label>${priceLabel}<input type="number" name="price" step="0.01" value="${escapeHtml(data.price || "")}" /></label>
@@ -4268,7 +4197,7 @@ async function syncDailyHistory(options = {}) {
     });
     if (!saveHistory(history)) return loadHistory();
     history = loadHistory();
-    if (options.render !== false) render();
+    if (options.render !== false) renderIfIdle();
     return history;
   } finally {
     dailyHistorySyncing = false;
@@ -4434,7 +4363,7 @@ function applyValuation(payload, options = {}) {
   if (applied.length && !saveLedger(ledger)) return false;
   if (!saveValuation(payload)) return false;
   renderValuation(payload);
-  if (options.render !== false) render();
+  if (options.render !== false) renderIfIdle();
   const status = document.querySelector("#valuationStatus");
   if (status) {
     const prefix = options.source === "api" ? "已自动刷新" : "已读取";
@@ -4712,7 +4641,7 @@ function updateAmountPreview(form) {
   const amount = amountWanFromEntryForm(form);
   const hint = form.querySelector("[data-amount-preview]");
   if (!hint) return;
-  hint.textContent = amount > 0 ? `${yuan(amount)} / ${yuanTextFromWan(amount)}` : "买卖按数量 × 价格自动计算；分红/利息手填";
+  hint.textContent = amount > 0 ? `${yuan(amount)} / ${yuanTextFromWan(amount)}` : "买卖自动计算，分红和利息手填";
 }
 
 function updateMarginPreview(form) {
@@ -5774,7 +5703,7 @@ document.addEventListener("click", (event) => {
 
   const navButton = event.target.closest("[data-tab]");
   if (navButton) {
-    setActiveTab(navButton.dataset.tab, navButton.dataset.subpage || "full");
+    setActiveTab(navButton.dataset.tab, navButton.dataset.subpage || "full", navButton.dataset);
     return;
   }
 
@@ -5873,7 +5802,7 @@ document.addEventListener("click", (event) => {
     const ledger = loadLedger();
     if (action.dataset.action === "edit-entry") {
       editingId = action.dataset.id;
-      if (isDesktopMode() && currentTab !== "overview" && currentTab !== "reports") currentSubpage = "entry";
+      if (currentTab !== "overview" && currentTab !== "reports") currentSubpage = "entry";
       render();
       focusEntryFormForEdit();
       showToast("已切到编辑表单", "info");
@@ -5995,6 +5924,8 @@ document.addEventListener("focusin", (event) => {
 
 document.addEventListener("submit", handleEntrySubmit);
 document.addEventListener("input", (event) => {
+  const draft = event.target.closest("#cashTransferForm, #entryForm, #settingsForm");
+  if (draft) draft.dataset.draft = "true";
   if (event.target.closest("#entryForm")) clearEntryValidation(event.target.closest("#entryForm"));
   if (event.target.matches("[data-instrument-field]")) openInstrumentSuggestions(event.target);
   handleEntryAmountAutoCalc(event);
@@ -6067,7 +5998,7 @@ async function loadValuationJson(options = {}) {
 }
 
 window.addEventListener("resize", () => {
-  if (currentTab === "overview") render();
+  if (currentTab === "overview" && ["full", "charts"].includes(activeSubpage())) renderIfIdle();
 });
 
 async function bootstrap() {

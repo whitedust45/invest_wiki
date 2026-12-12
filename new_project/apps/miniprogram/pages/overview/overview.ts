@@ -1,6 +1,6 @@
-import {request} from "../../utils/api";
+import {isLocalDevelopment, request} from "../../utils/api";
 import {newIdempotencyKey} from "../../utils/idempotency";
-import {runtimeConfig} from "../../config";
+import {alertSummary, fetchAlerts} from "../../utils/alerts";
 
 type Currency = "CNY" | "USD";
 type ValuationMode = "UNIT_PRICE" | "MARKET_VALUE";
@@ -133,7 +133,16 @@ interface OverviewStrategyDisplay extends StrategyCardResponse {
   icon: string;
 }
 
+type Section = "summary" | "portfolio" | "valuation" | "reconciliation" | "settings";
+const sections: {key:Section; label:string}[] = [
+  {key:"summary",label:"总览"},{key:"portfolio",label:"明细"},{key:"valuation",label:"估值"},
+  {key:"reconciliation",label:"对账"},{key:"settings",label:"设置"}
+];
+
 interface OverviewPageData {
+  section: Section;
+  sections: typeof sections;
+  alertSummary: string;
   loading: boolean;
   userId: string;
   sessionExpiresAt: string;
@@ -174,6 +183,8 @@ interface OverviewPageData {
 }
 
 interface OverviewPageMethods {
+  selectSection(event: WechatMiniprogram.TouchEvent): void;
+  loadAlertSummary(): Promise<void>;
   loadCurrentUser(): Promise<void>;
   loadPortfolioSummary(): Promise<void>;
   loadStrategies(): Promise<void>;
@@ -208,6 +219,7 @@ interface OverviewPageMethods {
 
 Page<OverviewPageData, OverviewPageMethods>({
   data: {
+    sections, section:"summary", alertSummary:"正在读取…",
     loading: true,
     userId: "",
     sessionExpiresAt: "",
@@ -252,6 +264,20 @@ Page<OverviewPageData, OverviewPageMethods>({
     this.loadCurrentUser();
   },
 
+  selectSection(event) {
+    const section = sections.find(item => item.key === event.currentTarget.dataset.section);
+    if (section) this.setData({section:section.key});
+  },
+
+  async loadAlertSummary() {
+    if (!this.data.localDevelopment) return;
+    try {
+      this.setData({alertSummary:alertSummary(await fetchAlerts())});
+    } catch {
+      this.setData({alertSummary:"本机服务未连接"});
+    }
+  },
+
   async loadCurrentUser() {
     if (!wx.getStorageSync("investment.accessToken")) {
       wx.reLaunch({url: "/pages/login/login"});
@@ -262,11 +288,15 @@ Page<OverviewPageData, OverviewPageMethods>({
       const response = await request<MeResponse>("/api/v1/me", "GET");
       this.setData({userId: response.userId, sessionExpiresAt: response.sessionExpiresAt});
     } catch (error) {
-      wx.removeStorageSync("investment.accessToken");
-      const problem = error as {message?: string};
-      this.setData({errorMessage: problem.message || "会话不可用，请重新登录"});
+      const problem = error as {message?: string; statusCode?:number};
+      if (problem.statusCode === 401) {
+        wx.removeStorageSync("investment.accessToken");
+        wx.reLaunch({url:"/pages/login/login"});
+      }
+      this.setData({loading:false, errorMessage:problem.message || "暂时无法连接本地服务，请稍后重试"});
       return;
     }
+    void this.loadAlertSummary();
     try {
       await Promise.all([this.loadCashAccounts(), this.loadReconciliations(), this.loadPortfolioSummary(), this.loadStrategies()]);
     } catch (error) {
@@ -633,10 +663,6 @@ function strategyDisplay(value: StrategyCardResponse): OverviewStrategyDisplay {
   const status = statuses[value.status] || {label: value.status, className: "strategy-blocked"};
   return {...value, icon: icons[value.strategyKey] || "策", statusLabel: status.label, statusClass: status.className,
     inputLabel: value.inputAt ? value.inputAt.replace("T", " ").replace("Z", " UTC") : "尚无评估输入"};
-}
-
-function isLocalDevelopment(): boolean {
-  return /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)/.test(runtimeConfig.apiBaseUrl);
 }
 
 function formatMinorUnit(value: string, currency: Currency): string {

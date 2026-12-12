@@ -1,7 +1,7 @@
 page {
   min-height: 100%;
-  background: #F7F4EE;
-  color: #20201D;
+  background: #F4F6F5;
+  color: #152E2A;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 }
 
@@ -11,23 +11,23 @@ page, view, text, input, textarea, button {
 
 .page-shell {
   min-height: 100%;
-  padding: 28rpx 28rpx 184rpx;
+  padding: 24rpx 30rpx calc(160rpx + env(safe-area-inset-bottom));
 }
 
 .page-header {
-  margin: 8rpx 0 30rpx;
+  margin: 0 2rpx 24rpx;
 }
 
 .page-kicker {
-  color: #766F66;
+  color: #5F716E;
   font-size: 23rpx;
   letter-spacing: 2rpx;
   line-height: 1.35;
 }
 
 .title {
-  color: #20201D;
-  font-size: 48rpx;
+  color: #152E2A;
+  font-size: 44rpx;
   font-weight: 700;
   letter-spacing: 1rpx;
   line-height: 1.2;
@@ -35,21 +35,22 @@ page, view, text, input, textarea, button {
 }
 
 .page-description {
-  color: #6D675F;
+  color: #5F716E;
   font-size: 25rpx;
   line-height: 1.75;
   margin-top: 16rpx;
 }
 
 .card {
-  background: #FFFDF9;
-  border: 2rpx solid #DED8CF;
-  border-radius: 20rpx;
-  padding: 28rpx;
+  background: #FFFFFF;
+  border: 2rpx solid #E0E8E5;
+  border-radius: 28rpx;
+  box-shadow: 0 4rpx 14rpx rgba(19, 65, 53, .025);
+  padding: 30rpx;
 }
 
 .muted {
-  color: #6D675F;
+  color: #5F716E;
   font-size: 25rpx;
   line-height: 1.7;
 }
@@ -62,19 +63,19 @@ page, view, text, input, textarea, button {
 }
 
 .section-title {
-  color: #20201D;
+  color: #152E2A;
   font-size: 31rpx;
   font-weight: 650;
   line-height: 1.35;
 }
 
 .section-meta {
-  color: #8A837A;
+  color: #61736E;
   font-size: 22rpx;
 }
 
 .field-label {
-  color: #4F4A43;
+  color: #405753;
   display: block;
   font-size: 25rpx;
   font-weight: 600;
@@ -104,10 +105,10 @@ page, view, text, input, textarea, button {
 }
 
 .text-input, .picker, .field, .mapping-editor {
-  background: #FFFDF9;
-  border: 2rpx solid #DED8CF;
+  background: #F5F8F7;
+  border: 2rpx solid #E0E8E5;
   border-radius: 14rpx;
-  color: #24231F;
+  color: #193932;
   font-size: 27rpx;
   min-height: 84rpx;
   padding: 20rpx 22rpx;
@@ -125,11 +126,18 @@ page, view, text, input, textarea, button {
 }
 
 .text-input:focus, .field:focus, .mapping-editor:focus {
-  border-color: #0F766E;
+  border-color: #126756;
+}
+
+.primary-button, .secondary-button {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  text-align: center;
 }
 
 .primary-button, .secondary-button, .text-button {
-  border-radius: 14rpx;
+  border-radius: 18rpx;
   font-size: 27rpx;
   font-weight: 600;
   line-height: 1.25;
@@ -139,14 +147,14 @@ page, view, text, input, textarea, button {
 }
 
 .primary-button {
-  background: #0F766E;
+  background: #126756;
   color: #FFFFFF;
 }
 
 .secondary-button {
-  background: #FFFDF9;
-  border: 2rpx solid #CFC8BF;
-  color: #245D58;
+  background: #FFFFFF;
+  border: 2rpx solid #D6E2DD;
+  color: #104E41;
 }
 
 .primary-button::after, .secondary-button::after, .text-button::after {
@@ -174,7 +182,7 @@ page, view, text, input, textarea, button {
 
 .empty-tip, .provisioning {
   background: #F1F6F2;
-  border-left: 6rpx solid #0F766E;
+  border-left: 6rpx solid #126756;
   color: #43605B;
   font-size: 24rpx;
   line-height: 1.65;
@@ -209,20 +217,20 @@ page, view, text, input, textarea, button {
 }
 
 .preview-panel, .derivative-fields {
-  border-top: 2rpx solid #E6E0D8;
+  border-top: 2rpx solid #E0E8E5;
   margin-top: 26rpx;
   padding-top: 24rpx;
 }
 
 .preview-title, .position-section-title {
-  color: #2C2A26;
+  color: #172F2A;
   font-size: 28rpx;
   font-weight: 650;
   margin-bottom: 10rpx;
 }
 
 .posting-row, .account-row, .transaction-row, .portfolio-position-row, .history-row {
-  border-top: 2rpx solid #E9E3DA;
+  border-top: 2rpx solid #E5ECE9;
   padding: 20rpx 0;
 }
 
@@ -240,7 +248,7 @@ page, view, text, input, textarea, button {
 }
 
 .posting-amount, .account-currency {
-  color: #0F766E;
+  color: #126756;
   font-size: 26rpx;
   font-weight: 650;
   margin-left: 16rpx;
@@ -256,14 +264,14 @@ page, view, text, input, textarea, button {
 }
 
 .instrument-id, .file-panel {
-  background: #F5F1EA;
+  background: #F5F8F7;
   border-radius: 12rpx;
   margin-top: 16rpx;
   padding: 18rpx;
 }
 
 .file-name {
-  color: #2A2924;
+  color: #203633;
   font-size: 27rpx;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -274,8 +282,8 @@ page, view, text, input, textarea, button {
 }
 
 .preview-line {
-  border-top: 2rpx solid #E9E3DA;
-  color: #454038;
+  border-top: 2rpx solid #E5ECE9;
+  color: #405753;
   font-size: 24rpx;
   line-height: 1.55;
   padding: 16rpx 0;
@@ -286,9 +294,19 @@ page, view, text, input, textarea, button {
 }
 
 .field-label {
-  color: #47423A;
+  color: #405753;
   display: block;
   font-size: 25rpx;
   font-weight: 600;
   margin: 14rpx 0 10rpx;
 }
+.local-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18rpx;
+  margin: 24rpx 0;
+  padding: 25rpx 30rpx;
+}
+.local-link .muted { margin-top: 6rpx; font-size: 24rpx; }
+.link-arrow { font-size: 44rpx; color: #126756; line-height: 1; }

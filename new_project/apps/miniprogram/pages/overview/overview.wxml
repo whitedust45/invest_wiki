@@ -1,82 +1,58 @@
 <view class="page-shell overview-page">
-  <view class="page-header">
-    <view class="page-kicker">个人专属</view>
-    <view class="title">总览</view>
-    <view class="page-description">所有资产按原币种分别记账与展示，不做隐式换汇或合并。</view>
+  <view class="section-nav">
+    <view wx:for="{{sections}}" wx:key="key" role="button" class="section-link {{section === item.key ? 'section-nav-active' : ''}}" bindtap="selectSection" data-section="{{item.key}}">{{item.label}}</view>
+  </view>
+  <view wx:if="{{errorMessage}}" class="error-message">{{errorMessage}}
+    <button class="secondary-button" disabled="{{loading}}" bindtap="loadCurrentUser">重新读取</button>
   </view>
 
-  <view class="quick-actions">
-    <navigator class="quick-action" open-type="switchTab" url="/pages/ledger/ledger">
-      <view class="quick-mark">记</view>
-      <view><view class="quick-title">记一笔</view><view class="quick-copy">现金与交易</view></view>
-    </navigator>
-    <navigator class="quick-action" open-type="switchTab" url="/pages/market/market">
-      <view class="quick-mark">市</view>
-      <view><view class="quick-title">创建标的</view><view class="quick-copy">市场主数据</view></view>
-    </navigator>
-    <navigator class="quick-action" open-type="switchTab" url="/pages/strategy/strategy">
-      <view class="quick-mark">策</view>
-      <view><view class="quick-title">策略中心</view><view class="quick-copy">规则与风险</view></view>
-    </navigator>
-    <navigator class="quick-action" url="/pages/import/import">
-      <view class="quick-mark">导</view>
-      <view><view class="quick-title">历史导入</view><view class="quick-copy">扫描后入账</view></view>
-    </navigator>
-  </view>
-
-  <view wx:if="{{localDevelopment}}" class="card local-seed-card">
-    <view class="section-title-row"><view class="section-title">本地完整测试路径</view><view class="section-meta">仅开发环境</view></view>
-    <view class="muted form-tip">用于验证旧 Dashboard 的四类策略、期货移仓、期权到期、估值和报表闭环。服务端仅在空账本写入，不包含任何清空或覆盖操作。</view>
-    <button class="secondary-button" loading="{{seedingLocalData}}" disabled="{{seedingLocalData}}" bindtap="seedLocalTestData">写入 LEGACY_FULL_PATH 测试数据</button>
-    <view wx:if="{{localSeedMessage}}" class="success-message">{{localSeedMessage}}</view>
-  </view>
-
-  <view class="card overview-hero">
-    <view class="hero-row">
-      <view class="hero-label">资产概况</view>
-      <view class="hero-meta">本地账本</view>
+  <block wx:if="{{section === 'summary'}}">
+    <view class="card overview-hero">
+      <image class="hero-landscape" src="/assets/landscape.svg" mode="scaleToFill" aria-hidden="true"/>
+      <view class="hero-content">
+        <view class="hero-row">
+          <view class="hero-label">净资产 · 按原币种</view>
+          <view role="button" class="hero-meta" bindtap="selectSection" data-section="portfolio">查看明细 ›</view>
+        </view>
+        <view wx:if="{{loading}}" class="hero-empty">正在读取资产…</view>
+        <block wx:elif="{{portfolioItems.length}}">
+          <view wx:for="{{portfolioItems}}" wx:key="currency" class="hero-amount-group">
+            <view class="hero-value {{portfolioItems.length > 1 ? 'hero-value-compact' : ''}}">{{item.netAssetDisplay === '暂不展示' ? item.currency + ' 待估值' : item.netAssetDisplay}}</view>
+            <view class="hero-note">{{item.asOf}} · {{item.valuationStatusLabel}}</view>
+          </view>
+        </block>
+        <block wx:else>
+          <view class="hero-value hero-value-compact">{{portfolioError || errorMessage ? '暂时无法读取资产' : '尚无资产快照'}}</view>
+          <view class="hero-note">{{portfolioError || errorMessage || '从创建现金账户、录入首笔资金开始。'}}</view>
+        </block>
+      </view>
     </view>
-    <block wx:if="{{loading}}">
-      <view class="hero-empty">正在同步账本快照…</view>
-    </block>
-    <block wx:elif="{{portfolioItems.length === 1}}">
-      <view class="hero-value">{{portfolioItems[0].currency}} {{portfolioItems[0].netAssetDisplay}}</view>
-      <view class="hero-note">业务日 {{portfolioItems[0].asOf}} · {{portfolioItems[0].valuationStatusLabel}}</view>
-    </block>
-    <block wx:elif="{{portfolioItems.length > 1}}">
-      <view class="hero-value hero-value-compact">{{portfolioItems.length}} 个原币种快照</view>
-      <view class="hero-note">不同币种不做换汇合计；请在下方分别查看资产与现金。</view>
-    </block>
-    <block wx:else>
-      <view class="hero-value hero-value-compact">尚无资产快照</view>
-      <view class="hero-note">创建现金账户并录入首笔资金后，即可建立原币种资产总览。</view>
-    </block>
-    <view class="metric-strip">
-      <view class="metric-cell"><view class="metric-label">现金账户</view><view class="metric-value">{{reconciliationAccounts.length}}</view><view class="metric-note">启用账户</view></view>
-      <view class="metric-cell"><view class="metric-label">组合币种</view><view class="metric-value">{{portfolioItems.length}}</view><view class="metric-note">独立快照</view></view>
-      <view class="metric-cell"><view class="metric-label">最近对账</view><view class="metric-value">{{reconciliationHistory.length}}</view><view class="metric-note">保留记录</view></view>
+    <view class="quick-actions">
+      <navigator class="quick-action" open-type="switchTab" url="/pages/ledger/ledger"><text class="quick-mark">＋</text>记一笔</navigator>
+      <view class="quick-action" role="button" bindtap="selectSection" data-section="valuation">手工估值</view>
+      <view class="quick-action" role="button" bindtap="selectSection" data-section="reconciliation">券商对账</view>
     </view>
-  </view>
-
-  <view class="card overview-strategy-card">
-    <view class="section-title-row"><view class="section-title">策略与风险看板</view><view class="section-meta">四类原币种工作区</view></view>
-    <view class="muted form-tip">状态只解释已确认规则、账本与市场快照是否满足条件，不构成自动交易指令。</view>
+    <navigator wx:if="{{localDevelopment}}" class="card local-link" url="/pages/alerts/alerts">
+      <view><view class="section-title">收盘提醒</view><view class="muted">{{alertSummary}} · 交易日 16:30</view></view>
+      <text class="link-arrow">›</text>
+    </navigator>
+    <navigator wx:if="{{localDevelopment}}" class="card local-link" url="/pages/wiki/wiki">
+      <view><view class="section-title">投资知识库</view><view class="muted">公司、概念与研究笔记</view></view>
+      <text class="link-arrow">›</text>
+    </navigator>
+    <view class="card overview-strategy-card">
+    <view class="section-title-row"><view class="section-title">策略状态</view>
+      <navigator open-type="switchTab" class="section-meta" url="/pages/strategy/strategy">查看策略 ›</navigator></view>
+    <view wx:if="{{!strategies.length}}" class="muted">还没有可用的策略快照。</view>
     <navigator wx:for="{{strategies}}" wx:key="strategyKey" class="overview-strategy-row" open-type="switchTab" url="/pages/strategy/strategy">
       <view class="overview-strategy-icon">{{item.icon}}</view>
       <view class="overview-strategy-body"><view class="overview-strategy-name">{{item.displayName}} · {{item.currency}}</view><view class="muted">{{item.message}} · {{item.inputLabel}}</view></view>
       <view class="overview-strategy-state {{item.statusClass}}">{{item.statusLabel}}</view>
     </navigator>
-    <navigator class="secondary-button overview-strategy-link" open-type="switchTab" url="/pages/strategy/strategy">查看策略规则、评估与压力输入</navigator>
-  </view>
-
-  <view class="section-nav">
-    <view class="section-nav-active">资产概况</view>
-    <view>组合明细</view>
-    <view>手工估值</view>
-    <view>券商对账</view>
-  </view>
-
-  <view class="card portfolio-card">
+    </view>
+  </block>
+  <block wx:if="{{section === 'portfolio'}}">
+    <view class="card portfolio-card">
     <view class="section-title-row"><view class="section-title">组合明细</view><view class="section-meta">按原币种</view></view>
     <view wx:if="{{portfolioItems.length === 0 && !portfolioError}}" class="empty-tip">尚无现金账户或未平仓持仓。创建账户并入金后即可查看组合快照。</view>
     <view wx:for="{{portfolioItems}}" wx:key="currency" class="portfolio-currency-card">
@@ -97,16 +73,9 @@
     </view>
     <view wx:if="{{portfolioError}}" class="error-message">{{portfolioError}}</view>
   </view>
-
-  <view class="card status-card">
-    <view class="section-title-row"><view class="section-title">账本状态</view><view class="section-meta">本地同步</view></view>
-    <view class="status-row"><view class="status-dot status-good"></view><view class="status-content"><view class="status-name">会话状态</view><view class="muted" wx:if="{{userId}}">管理员会话有效至 {{sessionExpiresAt}}</view><view class="muted" wx:else>正在验证本地会话</view></view></view>
-    <view class="status-row"><view class="status-dot {{portfolioError ? 'status-risk' : 'status-good'}}"></view><view class="status-content"><view class="status-name">组合读模型</view><view class="muted">{{portfolioError || '已按账本快照分别生成原币种组合明细。'}}</view></view></view>
-    <view class="status-row"><view class="status-dot status-good"></view><view class="status-content"><view class="status-name">对账边界</view><view class="muted">{{reconciliationHistory.length ? '已保留最近对账快照，差异不会自动生成调账分录。' : '尚未保存券商对账快照。'}}</view></view></view>
-    <view wx:if="{{errorMessage}}" class="error-message">{{errorMessage}}</view>
-  </view>
-
-  <view class="card valuation-card">
+  </block>
+  <block wx:if="{{section === 'valuation'}}">
+    <view class="card valuation-card">
     <view class="section-title-row"><view class="section-title">手工估值</view><view class="section-meta">只更新读模型</view></view>
     <view class="muted form-tip">估值不会改写成本、账务分录或持仓。币种必须与标的原生币种一致，服务端会再次校验。</view>
     <input class="text-input" placeholder="标的 ID（26 位）" value="{{valuationInstrumentId}}" bindinput="onValuationInstrumentIdInput" maxlength="26" />
@@ -120,8 +89,9 @@
     <button wx:if="{{valuationSubmissionState === 'RETRYABLE_ERROR'}}" class="secondary-button" loading="{{valuationSubmissionState === 'SUBMITTING'}}" bindtap="retryValuation">使用原请求键手动重试</button>
     <view wx:if="{{valuationSubmissionState === 'SUCCESS'}}" class="success-message">估值事实已追加：{{valuationLastId}} · {{valuationLastStatus}}</view>
   </view>
-
-  <view class="card reconciliation-card">
+  </block>
+  <block wx:if="{{section === 'reconciliation'}}">
+    <view class="card reconciliation-card">
     <view class="section-title-row"><view class="section-title">手工券商对账</view><view class="section-meta">保存事实快照</view></view>
     <view class="muted form-tip">录入该账户、该业务日的完整券商现金与全部非零持仓。服务端只保存差异，不会自动调账。</view>
     <view wx:if="{{reconciliationAccounts.length === 0}}" class="empty-tip">请先在账本页创建一个启用中的现金账户。</view>
@@ -146,4 +116,24 @@
       </view>
     </view>
   </view>
+  </block>
+  <block wx:if="{{section === 'settings'}}">
+    <view class="quick-actions">
+      <navigator class="quick-action" open-type="switchTab" url="/pages/market/market">创建标的</navigator>
+      <navigator class="quick-action" open-type="switchTab" url="/pages/strategy/strategy">策略中心</navigator>
+      <navigator class="quick-action" url="/pages/import/import">历史导入</navigator>
+    </view>
+    <view class="card status-card">
+    <view class="section-title-row"><view class="section-title">账本状态</view><view class="section-meta">本地同步</view></view>
+    <view class="status-row"><view class="status-dot status-good"></view><view class="status-content"><view class="status-name">会话状态</view><view class="muted" wx:if="{{userId}}">管理员会话有效至 {{sessionExpiresAt}}</view><view class="muted" wx:else>正在验证本地会话</view></view></view>
+    <view class="status-row"><view class="status-dot {{portfolioError ? 'status-risk' : 'status-good'}}"></view><view class="status-content"><view class="status-name">组合读模型</view><view class="muted">{{portfolioError || '已按账本快照分别生成原币种组合明细。'}}</view></view></view>
+    <view class="status-row"><view class="status-dot status-good"></view><view class="status-content"><view class="status-name">对账边界</view><view class="muted">{{reconciliationHistory.length ? '已保留最近对账快照，差异不会自动生成调账分录。' : '尚未保存券商对账快照。'}}</view></view></view>
+  </view>
+    <view wx:if="{{localDevelopment}}" class="card local-seed-card">
+    <view class="section-title-row"><view class="section-title">本地完整测试路径</view><view class="section-meta">仅开发环境</view></view>
+    <view class="muted form-tip">用于验证旧 Dashboard 的四类策略、期货移仓、期权到期、估值和报表闭环。服务端仅在空账本写入，不包含任何清空或覆盖操作。</view>
+    <button class="secondary-button" loading="{{seedingLocalData}}" disabled="{{seedingLocalData}}" bindtap="seedLocalTestData">写入 LEGACY_FULL_PATH 测试数据</button>
+    <view wx:if="{{localSeedMessage}}" class="success-message">{{localSeedMessage}}</view>
+  </view>
+  </block>
 </view>

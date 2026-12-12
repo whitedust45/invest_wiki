@@ -13,7 +13,7 @@
 .market-data-row,
 .market-event-row,
 .market-attempt-row {
-  border-top: 2rpx solid #E9E3DA;
+  border-top: 2rpx solid #E5ECE9;
   padding: 18rpx 0;
 }
 
@@ -28,7 +28,7 @@
 .market-run-status,
 .market-subtitle,
 .market-symbol {
-  color: #173B2A;
+  color: #0D483F;
   font-weight: 700;
 }
 
@@ -42,7 +42,7 @@
 }
 
 .market-value {
-  color: #173B2A;
+  color: #0D483F;
   flex: 0 0 auto;
   font-size: 24rpx;
   text-align: right;
@@ -55,7 +55,7 @@
 
 .sync-run,
 .instrument-row {
-  border-top: 2rpx solid #E9E3DA;
+  border-top: 2rpx solid #E5ECE9;
   margin-top: 20rpx;
   padding-top: 18rpx;
 }
