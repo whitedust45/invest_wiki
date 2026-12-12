@@ -1,4 +1,5 @@
 """The personal reader indexes Wiki pages. It must never serve the raw collection."""
+
 import re
 import sys
 import tempfile
@@ -26,9 +27,12 @@ class WikiReaderTests(unittest.TestCase):
         self.assertEqual(result["skipped"], 0)
 
     def test_code_topic_full_text_and_glossary_match(self):
-        for q, kind, first in [("600036", "entity", "china-merchants-bank"),
-                               ("竞争优势", "concept", "moat"), ("ROE", "concept", "roe"),
-                               ("招商银行 净息差", "entity", "china-merchants-bank")]:
+        for q, kind, first in [
+            ("600036", "entity", "china-merchants-bank"),
+            ("竞争优势", "concept", "moat"),
+            ("ROE", "concept", "roe"),
+            ("招商银行 净息差", "entity", "china-merchants-bank"),
+        ]:
             result = wiki.query(q=q, kind=kind)
             self.assertEqual(result["items"][0]["id"], first)
             self.assertTrue(all(item["type"] == kind for item in result["items"]))
@@ -77,6 +81,7 @@ class WikiReaderTests(unittest.TestCase):
             self.assertEqual(wiki.query(base=base, q="新增内容")["items"][0]["id"], "demo")
             item.unlink()
             self.assertEqual(wiki.query(base=base, page_id="demo")["status"], 404)
+
     def test_drafts_are_opt_in_for_search_results_articles_and_backlinks(self):
         draft = "qld-qqq-120ma-tactical-strategy"
         self.assertFalse(any(p["status"] == "draft" for p in wiki.query()["items"]))
@@ -91,8 +96,15 @@ class WikiReaderTests(unittest.TestCase):
 
     def test_source_preserves_provider_metric_and_date(self):
         page = wiki.query(page_id="qld-qqq-120ma-tactical-strategy", include_drafts=True)["page"]
-        self.assertIn({"type": "data", "provider": "Yahoo Finance",
-                       "metric": "QQQ/QLD adjusted close daily backtest", "date": "2026-07-02"}, page["sources"])
+        self.assertIn(
+            {
+                "type": "data",
+                "provider": "Yahoo Finance",
+                "metric": "QQQ/QLD adjusted close daily backtest",
+                "date": "2026-07-02",
+            },
+            page["sources"],
+        )
 
     def test_cursor_stable_complete_and_bounded_for_a_filtered_query(self):
         expected = wiki.query(kind="entity")["items"]

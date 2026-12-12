@@ -1,4 +1,5 @@
 """Single-user local interface. No network requests when merely viewing or editing rules."""
+
 from __future__ import annotations
 
 import os
@@ -16,8 +17,15 @@ from .store import AlertStore, Conflict, candidates, data_dir
 def configuration() -> dict:
     private = data_dir() / "notifications.env"
     settings = read_env_file(private)
-    for key in ("TUSHARE_TOKEN", "ALERT_PUSHPLUS_TOKEN", "ALERT_SMTP_HOST", "ALERT_SMTP_PORT",
-                "ALERT_SMTP_USER", "ALERT_SMTP_PASSWORD", "ALERT_SMTP_TO"):
+    for key in (
+        "TUSHARE_TOKEN",
+        "ALERT_PUSHPLUS_TOKEN",
+        "ALERT_SMTP_HOST",
+        "ALERT_SMTP_PORT",
+        "ALERT_SMTP_USER",
+        "ALERT_SMTP_PASSWORD",
+        "ALERT_SMTP_TO",
+    ):
         if key in os.environ:
             settings[key] = os.environ[key]
     return settings
@@ -67,8 +75,12 @@ def request(action: str, data=None, *, now: datetime | None = None) -> dict:
         elif action == "status":
             cursor = data.get("cursor", "")
             size = data.get("limit", "30")
-            if (not isinstance(cursor, str) or not isinstance(size, str)
-                    or not re.fullmatch(r"[0-9]{1,2}", size) or not 1 <= int(size) <= 30):
+            if (
+                not isinstance(cursor, str)
+                or not isinstance(size, str)
+                or not re.fullmatch(r"[0-9]{1,2}", size)
+                or not 1 <= int(size) <= 30
+            ):
                 raise ValueError("每次可读取 1 至 30 个交易日")
             if cursor:
                 try:
@@ -81,9 +93,13 @@ def request(action: str, data=None, *, now: datetime | None = None) -> dict:
             raise ValueError("不支持的监控操作")
         history = store.history(limit + 1, cursor)
         return {
-            "ok": True, "rules": store.rules(), "history": history[:limit], "lastRun": store.last_run(),
+            "ok": True,
+            "rules": store.rules(),
+            "history": history[:limit],
+            "lastRun": store.last_run(),
             "nextCursor": history[limit - 1]["date"] if len(history) > limit else None,
-            "candidates": candidates(), "channels": list(channels(config)),
+            "candidates": candidates(),
+            "channels": list(channels(config)),
         }
     except Conflict as error:
         return {"ok": False, "status": 409, "message": str(error)}

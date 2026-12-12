@@ -1,4 +1,5 @@
 """Check confirmed sessions in order and publish one daily report."""
+
 from __future__ import annotations
 
 import json
@@ -29,8 +30,9 @@ def digest(day: str, results: list[dict]) -> tuple[str, str]:
         reasons = []
         for key in item["matched"]:
             limits = item["limits"][key]
-            threshold = " 或 ".join(("≤" if side == "low" else "≥") + display_value(key, limit)
-                                    for side, limit in limits.items())
+            threshold = " 或 ".join(
+                ("≤" if side == "low" else "≥") + display_value(key, limit) for side, limit in limits.items()
+            )
             reasons.append(f"{METRICS[key]} {display_value(key, quote[key])}（{threshold}）")
         lines.append(f'{item["name"]} {item["symbol"]} · {"，".join(reasons)} · {quote["source"]}')
     return f"红利收盘提醒 · {day} · {len(lines)} 只命中", "\n".join(lines)
@@ -77,8 +79,10 @@ def fetch_batch(market, sessions: list[str], rules: list[dict]) -> dict:
         try:
             return symbol, market.closes(symbol, sessions)
         except FEED_ERRORS:
-            return symbol, {day: {"date": day, "symbol": symbol, "problem": "行情源暂不可用", "retryable": True}
-                            for day in sessions}
+            return symbol, {
+                day: {"date": day, "symbol": symbol, "problem": "行情源暂不可用", "retryable": True}
+                for day in sessions
+            }
 
     symbols = [item["symbol"] for item in rules if item["activeFrom"] <= sessions[-1]]
     # Keep Tushare's quota limiter serialized; cap parallel public lookups for a personal list.
@@ -107,8 +111,12 @@ def _collect(store, market, channels, now) -> dict | None:
 
     def waiting(results):
         pending = "、".join(r["symbol"] for r in results if r["retryable"])
-        return {"status": "waiting", "dates": checked,
-                "reason": f"{results[0]['date']} {pending} 数据待确认，稍后自动重试", "results": results}
+        return {
+            "status": "waiting",
+            "dates": checked,
+            "reason": f"{results[0]['date']} {pending} 数据待确认，稍后自动重试",
+            "results": results,
+        }
 
     while start <= last:
         end = min(start + timedelta(days=59), last)
@@ -137,8 +145,13 @@ def _collect(store, market, channels, now) -> dict | None:
             if pending == len(results):
                 continue
             for date_key, observations in gaps:
-                if not store.record(date_key, observations, channels, now.isoformat(timespec="seconds"),
-                                    previous_day=previous_day):
+                if not store.record(
+                    date_key,
+                    observations,
+                    channels,
+                    now.isoformat(timespec="seconds"),
+                    previous_day=previous_day,
+                ):
                     return None
                 previous_day = date_key
                 checked.append(date_key)
@@ -147,7 +160,11 @@ def _collect(store, market, channels, now) -> dict | None:
     if gaps:
         return waiting(gaps[0][1])
     if missing:
-        return {"status": "partial", "dates": checked, "reason": "、".join(missing) + " 数据未确认，详见检查记录"}
+        return {
+            "status": "partial",
+            "dates": checked,
+            "reason": "、".join(missing) + " 数据未确认，详见检查记录",
+        }
     if not checked:
         return {"status": "unconfirmed", "reason": "暂无新交易日数据，可能休市或行情延迟"}
     return {"status": "checked", "dates": checked}

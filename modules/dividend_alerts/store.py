@@ -1,4 +1,5 @@
 """Private SQLite store shared by the local CLI and the two user interfaces."""
+
 from __future__ import annotations
 
 import hashlib
@@ -54,8 +55,10 @@ def claim_edit(conn, action: str, symbol: str, payload: dict, key: str | None) -
             if existing["request_hash"] != digest:
                 raise Conflict("请求键已用于不同的操作，请重新核对规则")
             return False
-    conn.execute("INSERT INTO rule_edits(edit_id,action,symbol,key_hash,request_hash) VALUES (?,?,?,?,?)",
-                 (ulid(), action, symbol, key_hash, digest))
+    conn.execute(
+        "INSERT INTO rule_edits(edit_id,action,symbol,key_hash,request_hash) VALUES (?,?,?,?,?)",
+        (ulid(), action, symbol, key_hash, digest),
+    )
     return True
 
 
@@ -64,7 +67,8 @@ class AlertStore:
         self.path = path or data_dir() / "alerts.sqlite3"
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with self.connection() as conn:
-            conn.executescript("""
+            conn.executescript(
+                """
                 CREATE TABLE IF NOT EXISTS rules (
                     id INTEGER PRIMARY KEY, rule_id TEXT UNIQUE NOT NULL, symbol TEXT UNIQUE NOT NULL,
                     version TEXT NOT NULL, active_from TEXT NOT NULL, config TEXT NOT NULL, last_result TEXT
@@ -85,7 +89,8 @@ class AlertStore:
                     channel TEXT NOT NULL, status TEXT NOT NULL, lease_until INTEGER NOT NULL DEFAULT 0,
                     UNIQUE(report_id, channel)
                 );
-            """)
+            """
+            )
 
     @contextmanager
     def connection(self, *, write=False):
@@ -97,9 +102,15 @@ class AlertStore:
 
     def rules(self) -> list[dict]:
         with self.connection() as conn:
-            return [{**json.loads(row["config"]), "version": row["version"],
-                     "activeFrom": row["active_from"], "last": json.loads(row["last_result"] or "null")}
-                    for row in conn.execute("SELECT * FROM rules ORDER BY id")]
+            return [
+                {
+                    **json.loads(row["config"]),
+                    "version": row["version"],
+                    "activeFrom": row["active_from"],
+                    "last": json.loads(row["last_result"] or "null"),
+                }
+                for row in conn.execute("SELECT * FROM rules ORDER BY id")
+            ]
 
     def latest_day(self) -> str:
         with self.connection() as conn:
@@ -107,13 +118,22 @@ class AlertStore:
 
     def history(self, limit=30, before="") -> list[dict]:
         with self.connection() as conn:
-            return [{"date": row["trade_date"], "checkedAt": row["checked_at"],
-                     "results": json.loads(row["results"]),
-                     "delivery": dict(conn.execute(
-                         "SELECT channel,status FROM notifications WHERE report_id=?", (row["report_id"],)))}
-                    for row in conn.execute(
-                        "SELECT * FROM reports WHERE trade_date < ? ORDER BY trade_date DESC LIMIT ?",
-                        (before or "9999-12-31", limit))]
+            return [
+                {
+                    "date": row["trade_date"],
+                    "checkedAt": row["checked_at"],
+                    "results": json.loads(row["results"]),
+                    "delivery": dict(
+                        conn.execute(
+                            "SELECT channel,status FROM notifications WHERE report_id=?", (row["report_id"],)
+                        )
+                    ),
+                }
+                for row in conn.execute(
+                    "SELECT * FROM reports WHERE trade_date < ? ORDER BY trade_date DESC LIMIT ?",
+                    (before or "9999-12-31", limit),
+                )
+            ]
 
     def save(self, data: dict, today: str, *, key: str | None = None) -> None:
         rule = Rule.parse(data)
@@ -128,19 +148,30 @@ class AlertStore:
                 raise Conflict()
             config = encode(rule.public())
             if not old:
-                conn.execute("""
+                conn.execute(
+                    """
                     INSERT INTO rules (rule_id,symbol,version,active_from,config) VALUES (?,?,?,?,?)
-                """, (ulid(), rule.symbol, ulid(), today, config))
+                """,
+                    (ulid(), rule.symbol, ulid(), today, config),
+                )
                 return
             previous = Rule.parse(json.loads(old["config"]))
             if previous == rule:
                 return
             # A renamed company is still the same signal, including any pending catch-up.
             same_signal = replace(previous, name=rule.name) == rule
-            conn.execute("""
+            conn.execute(
+                """
                 UPDATE rules SET config=?,version=?,active_from=?,last_result=? WHERE symbol=?
-            """, (config, ulid(), old["active_from"] if same_signal else today,
-                  old["last_result"] if same_signal else None, rule.symbol))
+            """,
+                (
+                    config,
+                    ulid(),
+                    old["active_from"] if same_signal else today,
+                    old["last_result"] if same_signal else None,
+                    rule.symbol,
+                ),
+            )
 
     def remove(self, symbol: str, version: str, *, key: str | None = None) -> None:
         if not isinstance(symbol, str) or not isinstance(version, str):
@@ -152,48 +183,68 @@ class AlertStore:
             if not deleted.rowcount:
                 raise Conflict()
 
-    def record(self, day: str, results: list[dict], channels: dict, checked_at: str,
-               *, previous_day: str | None = None) -> bool:
+    def record(
+        self, day: str, results: list[dict], channels: dict, checked_at: str, *, previous_day: str | None = None
+    ) -> bool:
         """Commit observations, crossing state and the delivery queue together."""
         with self.connection(write=True) as conn:
             latest = conn.execute("SELECT COALESCE(MAX(trade_date), '') FROM reports").fetchone()[0]
             if latest >= day or (previous_day is not None and latest != previous_day):
                 return False
-            active_versions = {row["version"] for row in conn.execute(
-                "SELECT version,config FROM rules WHERE active_from<=?", (day,))
-                if json.loads(row["config"])["enabled"]}
+            active_versions = {
+                row["version"]
+                for row in conn.execute("SELECT version,config FROM rules WHERE active_from<=?", (day,))
+                if json.loads(row["config"])["enabled"]
+            }
             if active_versions != {item["version"] for item in results}:
                 raise Conflict()
             report_id = ulid()
-            conn.execute("INSERT INTO reports(report_id,trade_date,checked_at,results) VALUES (?,?,?,?)",
-                         (report_id, day, checked_at, encode(results)))
+            conn.execute(
+                "INSERT INTO reports(report_id,trade_date,checked_at,results) VALUES (?,?,?,?)",
+                (report_id, day, checked_at, encode(results)),
+            )
             for result in results:
-                cursor = conn.execute("UPDATE rules SET last_result=? WHERE symbol=? AND version=?",
-                                      (encode(result), result["symbol"], result["version"]))
+                cursor = conn.execute(
+                    "UPDATE rules SET last_result=? WHERE symbol=? AND version=?",
+                    (encode(result), result["symbol"], result["version"]),
+                )
                 if not cursor.rowcount:
                     raise Conflict()
             if any(item["notify"] for item in results):
-                conn.executemany("""
+                conn.executemany(
+                    """
                     INSERT INTO notifications(notification_id,report_id,channel,status) VALUES (?,?,?, 'pending')
-                """, [(ulid(), report_id, channel) for channel in channels])
+                """,
+                    [(ulid(), report_id, channel) for channel in channels],
+                )
             return True
 
     def pending(self) -> list[dict]:
         with self.connection() as conn:
-            return [dict(row) for row in conn.execute("""
+            return [
+                dict(row)
+                for row in conn.execute(
+                    """
                 SELECT n.notification_id, n.channel, r.trade_date, r.results
                 FROM notifications n JOIN reports r ON r.report_id=n.report_id
                 WHERE n.status IN ('pending','failed') OR (n.status='sending' AND n.lease_until <= unixepoch())
                 ORDER BY n.id
-            """)]
+            """
+                )
+            ]
 
     def claim_delivery(self, notification_id: str) -> bool:
         with self.connection(write=True) as conn:
-            return bool(conn.execute("""
+            return bool(
+                conn.execute(
+                    """
                 UPDATE notifications SET status='sending',lease_until=unixepoch()+300
                 WHERE notification_id=? AND (status IN ('pending','failed')
                     OR (status='sending' AND lease_until<=unixepoch()))
-            """, (notification_id,)).rowcount)
+            """,
+                    (notification_id,),
+                ).rowcount
+            )
 
     def mark_delivery(self, notification_id: str, status: str):
         with self.connection(write=True) as conn:

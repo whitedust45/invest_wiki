@@ -1,4 +1,5 @@
 """Unadjusted Shanghai/Shenzhen closes and daily valuation evidence for personal alerts."""
+
 from __future__ import annotations
 
 import json
@@ -10,7 +11,16 @@ from urllib.request import Request, urlopen
 
 from .providers import MarketDataError, iso_date, ts_code_for_symbol
 
-FEED_ERRORS = (HTTPException, OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, MarketDataError)
+FEED_ERRORS = (
+    HTTPException,
+    OSError,
+    ValueError,
+    KeyError,
+    TypeError,
+    IndexError,
+    AttributeError,
+    MarketDataError,
+)
 
 
 def fetch_json(url: str) -> dict:
@@ -65,14 +75,21 @@ class CloseMarket:
                 if str(row.get("is_open")) == "1" and in_range(day, start, end):
                     days.add(day)
         return sorted(days)
+
     def _values(self, symbol: str, start: str, end: str) -> dict:
-        query = urlencode({
-            "reportName": "RPT_VALUEANALYSIS_DET",
-            "columns": "SECURITY_CODE,SECUCODE,SECURITY_NAME_ABBR,TRADE_DATE,PE_TTM,PB_MRQ,CLOSE_PRICE",
-            "sortColumns": "TRADE_DATE", "sortTypes": "-1", "pageSize": "100", "pageNumber": "1",
-            "source": "WEB", "client": "WEB",
-            "filter": f"""(SECURITY_CODE="{symbol}")(TRADE_DATE>='{start}')(TRADE_DATE<='{end}')""",
-        })
+        query = urlencode(
+            {
+                "reportName": "RPT_VALUEANALYSIS_DET",
+                "columns": "SECURITY_CODE,SECUCODE,SECURITY_NAME_ABBR,TRADE_DATE,PE_TTM,PB_MRQ,CLOSE_PRICE",
+                "sortColumns": "TRADE_DATE",
+                "sortTypes": "-1",
+                "pageSize": "100",
+                "pageNumber": "1",
+                "source": "WEB",
+                "client": "WEB",
+                "filter": f"""(SECURITY_CODE="{symbol}")(TRADE_DATE>='{start}')(TRADE_DATE<='{end}')""",
+            }
+        )
         response = self.fetch("https://datacenter-web.eastmoney.com/api/data/v1/get?" + query)
         if response.get("success") is not True or response.get("code", 0) != 0:
             raise MarketDataError("未确认估值请求成功")
@@ -87,8 +104,11 @@ class CloseMarket:
                 continue
             if in_range(day, start, end):
                 values[day] = {
-                    "price": row.get("CLOSE_PRICE"), "pe": row.get("PE_TTM"), "pb": row.get("PB_MRQ"),
-                    "name": row.get("SECURITY_NAME_ABBR"), "source": "东方财富",
+                    "price": row.get("CLOSE_PRICE"),
+                    "pe": row.get("PE_TTM"),
+                    "pb": row.get("PB_MRQ"),
+                    "name": row.get("SECURITY_NAME_ABBR"),
+                    "source": "东方财富",
                 }
         return values
 
@@ -126,8 +146,13 @@ class CloseMarket:
                 results[day] = {"date": day, "symbol": symbol, "problem": problem, "retryable": volume != 0}
                 continue
             results[day] = {
-                "date": day, "symbol": symbol, "priceCent": str(int(price * 100)),
-                "volume": str(bar[5]), "pe": None, "pb": None, "source": "腾讯日线" if day in primary_days else "Tushare 日线",
+                "date": day,
+                "symbol": symbol,
+                "priceCent": str(int(price * 100)),
+                "volume": str(bar[5]),
+                "pe": None,
+                "pb": None,
+                "source": "腾讯日线" if day in primary_days else "Tushare 日线",
             }
             if detail:
                 results[day]["source"] += " · " + detail["source"]
@@ -137,18 +162,25 @@ class CloseMarket:
                     if value is not None:
                         results[day][key] = format(value, "f")
         return results
+
     def _fill_from_tushare(self, symbol, sessions, bars, values):
         code = ts_code_for_symbol(symbol)
-        params = {"ts_code": code, "start_date": min(sessions).replace("-", ""),
-                  "end_date": max(sessions).replace("-", "")}
+        params = {
+            "ts_code": code,
+            "start_date": min(sessions).replace("-", ""),
+            "end_date": max(sessions).replace("-", ""),
+        }
         for endpoint, target, fields in (
             ("daily", bars, "ts_code,trade_date,close,vol"),
             ("daily_basic", values, "ts_code,trade_date,close,pe_ttm,pb"),
         ):
             needed = set(sessions).difference(target)
             if endpoint == "daily_basic":
-                needed.update(day for day in sessions if day in values
-                              and any(number(values[day].get(key)) is None for key in ("pe", "pb")))
+                needed.update(
+                    day
+                    for day in sessions
+                    if day in values and any(number(values[day].get(key)) is None for key in ("pe", "pb"))
+                )
             if not needed:
                 continue
             try:
@@ -159,20 +191,28 @@ class CloseMarket:
                     if endpoint == "daily":
                         bars[day] = [day, None, row["close"], None, None, row["vol"]]
                     elif day not in values:
-                        values[day] = {"price": row["close"], "pe": row.get("pe_ttm"), "pb": row.get("pb"),
-                                       "source": "Tushare daily_basic"}
+                        values[day] = {
+                            "price": row["close"],
+                            "pe": row.get("pe_ttm"),
+                            "pb": row.get("pb"),
+                            "source": "Tushare daily_basic",
+                        }
                     else:
                         self._complete_ratios(values[day], row)
                     needed.remove(day)
             except FEED_ERRORS:
                 continue
+
     @staticmethod
     def _complete_ratios(detail, row):
         # Never override an observed loss or mix estimates for different closes.
         if number(detail["price"]) is None or number(detail["price"]) != number(row.get("close")):
             return
-        missing = {key: row[field] for key, field in (("pe", "pe_ttm"), ("pb", "pb"))
-                   if number(detail.get(key)) is None and number(row.get(field)) is not None}
+        missing = {
+            key: row[field]
+            for key, field in (("pe", "pe_ttm"), ("pb", "pb"))
+            if number(detail.get(key)) is None and number(row.get(field)) is not None
+        }
         if missing:
             detail.update(missing)
             detail["source"] += " · Tushare daily_basic"

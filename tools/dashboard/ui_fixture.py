@@ -1,4 +1,5 @@
 """Disposable HTTP fixture for browser regression tests with no network or real ledger."""
+
 import os
 import sys
 import tempfile
@@ -33,10 +34,21 @@ class FixtureHandler(ledger.SyncHandler):
     def handle_alert_request(self, action):
         if action == "preview":
             data = self.read_json_body()
-            self.send_json(200, {"ok": True, "preview": {
-                "date": "2026-12-11", "symbol": data["symbol"], "hit": True, "notify": False,
-                "matched": ["pe"], "reason": "", "quote": {"source": "隔离样本", "priceCent": "1200",
-                                                         "pe": "7.3", "pb": "0.8"}}})
+            self.send_json(
+                200,
+                {
+                    "ok": True,
+                    "preview": {
+                        "date": "2026-12-11",
+                        "symbol": data["symbol"],
+                        "hit": True,
+                        "notify": False,
+                        "matched": ["pe"],
+                        "reason": "",
+                        "quote": {"source": "隔离样本", "priceCent": "1200", "pe": "7.3", "pb": "0.8"},
+                    },
+                },
+            )
             return
         super().handle_alert_request(action)
 

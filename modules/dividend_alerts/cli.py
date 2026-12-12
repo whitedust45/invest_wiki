@@ -1,4 +1,5 @@
 """Scheduled checker and restricted JSON exchange for local clients."""
+
 from __future__ import annotations
 
 import argparse

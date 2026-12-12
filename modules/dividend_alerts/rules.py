@@ -1,4 +1,5 @@
 """Pure evaluation of a single rule and a dated close, with exact decimals."""
+
 from __future__ import annotations
 
 import re
@@ -91,8 +92,15 @@ def invalid_close(rule: Rule, quote: dict | None, day: str) -> tuple[str, bool]:
 def evaluate(rule: Rule, quote: dict | None, day: str, previous: bool | None = None) -> dict:
     problem, retryable = invalid_close(rule, quote, day)
     if problem:
-        return {"quote": None, "hit": None, "notify": False, "nextState": previous,
-                "matched": [], "reason": problem, "retryable": retryable}
+        return {
+            "quote": None,
+            "hit": None,
+            "notify": False,
+            "nextState": previous,
+            "matched": [],
+            "reason": problem,
+            "retryable": retryable,
+        }
     matched, missing = [], []
     for key, limits in rule.limits.items():
         value = finite(quote.get(key))
@@ -111,7 +119,10 @@ def evaluate(rule: Rule, quote: dict | None, day: str, previous: bool | None = N
         hit = None if missing else True
     reason = "、".join(missing) + " 缺失或非正" if missing else ""
     return {
-        "quote": quote, "hit": hit, "matched": matched, "reason": reason,
+        "quote": quote,
+        "hit": hit,
+        "matched": matched,
+        "reason": reason,
         "retryable": hit is None and retryable,
         "notify": hit is True and (rule.repeat == "daily" or previous is not True),
         "nextState": previous if hit is None else hit,
