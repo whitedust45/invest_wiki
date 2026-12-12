@@ -555,18 +555,27 @@ class SyncHandler(SimpleHTTPRequestHandler):
     def handle_wiki_query(self) -> None:
         try:
             params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True,
-                                           max_num_fields=3, errors="strict")
-            if params.keys() - {"id", "kind", "q"} or any(len(values) != 1 for values in params.values()):
+                                           max_num_fields=6, errors="strict")
+            if any(len(values) != 1 for values in params.values()):
                 raise ValueError()
-            result = wiki.query(page_id=params.get("id", [""])[0], kind=params.get("kind", [""])[0],
-                                q=params.get("q", [""])[0])
+            result = wiki.request({key: values[0] for key, values in params.items()})
         except ValueError:
             result = {"ok": False, "status": 400, "message": "检索参数无效"}
         self.send_json(HTTPStatus(result.get("status", 200)), result)
 
     def handle_alert_request(self, action: str) -> None:
         try:
-            data = self.read_json_body(limit=16384) if action != "status" else None
+            if action == "status":
+                params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True,
+                                               max_num_fields=2, errors="strict")
+                if params.keys() - {"cursor", "limit"} or any(len(values) != 1 for values in params.values()):
+                    raise ValueError()
+                data = {key: values[0] for key, values in params.items()}
+            else:
+                data = self.read_json_body(limit=16384)
+                if not isinstance(data, dict):
+                    raise ValueError()
+                data["_requestId"] = self.headers.get("Idempotency-Key")
         except (ValueError, OverflowError):
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "message": "监控请求无效或过长"})
             return

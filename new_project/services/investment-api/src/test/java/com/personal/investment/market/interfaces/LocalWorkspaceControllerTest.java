@@ -49,8 +49,37 @@ class LocalWorkspaceControllerTest {
         .andExpect(status().isOk()).andExpect(jsonPath("$.page.sources").isNotEmpty());
     mvc.perform(get(wiki).header("Authorization", "Bearer test").param("id", "../raw/notes"))
         .andExpect(status().isBadRequest());
+    var draft = "qld-qqq-120ma-tactical-strategy";
+    mvc.perform(get(wiki).header("Authorization", "Bearer test").param("id", draft))
+        .andExpect(status().isNotFound());
+    mvc.perform(get(wiki).header("Authorization", "Bearer test").param("id", draft).param("drafts", "1"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.page.status").value("draft"))
+        .andExpect(jsonPath("$.page.sources[?(@.provider == 'Yahoo Finance')].metric").isNotEmpty());
+    mvc.perform(get(wiki).header("Authorization", "Bearer test").param("limit", "1"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1))
+        .andExpect(jsonPath("$.nextCursor").isNotEmpty());
     mvc.perform(post(wiki).header("Authorization", "Bearer test"))
         .andExpect(status().isMethodNotAllowed());
+  }
+
+  @Test
+  void replaysConfirmedWritesAndReturnsTraceableFailures(@TempDir Path home) throws Exception {
+    var mvc = localClient(home);
+    var path = "/api/v1/dividend-alerts";
+    var rule = """
+        {"symbol":"600036","limits":{"pe":{"low":"8"}}}
+        """;
+    for (int i = 0; i < 2; i++) {
+      mvc.perform(post(path + "/save").header("Authorization", "Bearer test")
+          .header("Idempotency-Key", "local-1").contentType("application/json").content(rule))
+          .andExpect(status().isOk()).andExpect(jsonPath("$.rules.length()").value(1));
+    }
+    mvc.perform(post(path + "/save").header("Authorization", "Bearer test")
+        .header("Idempotency-Key", "local-1").contentType("application/json").content(rule.replace("8", "9")))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").isNotEmpty())
+        .andExpect(jsonPath("$.details").isArray()).andExpect(jsonPath("$.traceId").isNotEmpty());
+    mvc.perform(get(path).header("Authorization", "Bearer test").param("limit", "0"))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.traceId").isNotEmpty());
   }
 
   @Test

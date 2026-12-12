@@ -8,6 +8,10 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const appSource = readFileSync(resolve(root, "apps/dashboard/app.js"), "utf8");
 
 function extractFunction(name) {
+  return extractFrom(appSource, name);
+}
+
+function extractFrom(appSource, name) {
   const start = appSource.indexOf(`function ${name}(`);
   if (start < 0) throw new Error(`Missing function ${name}`);
   const bodyStart = appSource.indexOf("{", start);
@@ -542,5 +546,15 @@ for (const [key,label,figures] of [
 }
 const none = visual("dividend",{highDividend:0,hardCash:0,reverseRepo:0},{});
 assert.ok(!none.includes("NaN") && !none.includes("Infinity"));
+
+const prices = JSON.parse(readFileSync(resolve(root,"tools/dashboard/alert_price_cases.json"),"utf8"));
+const alertSource = readFileSync(resolve(root,"apps/dashboard/alerts.js"),"utf8");
+const amounts = new Function(extractFrom(alertSource,"cents") + "\n" + extractFrom(alertSource,"currency")
+  + "\nreturn {cents,currency};")();
+for(const [raw, cents, formatted] of prices.valid) {
+  assert.equal(amounts.cents(raw),cents);
+  assert.equal(amounts.currency(cents),formatted);
+}
+for(const raw of prices.invalid) assert.throws(()=>amounts.cents(raw),raw);
 
 console.log("dashboard core tests passed");

@@ -13,7 +13,7 @@ SECTIONS = {"entities": "entity", "concepts": "concept", "analyses": "analysis",
 PAGE_ID = re.compile(r"[a-z0-9-]{1,160}")
 SCALAR = {"id", "title", "type", "version", "status", "summary", "effective_date", "domain"}
 LISTS = {"topic", "tags", "see_also", "supersedes", "superseded_by"}
-SOURCE = {"title", "author", "date", "publisher", "provider", "url", "context", "type", "ref", "original_publisher"}
+SOURCE = {"title", "author", "date", "publisher", "provider", "metric", "url", "context", "type", "ref", "original_publisher"}
 WIKILINK = re.compile(r"\[\[([a-z0-9-]+)(?:[|#][^\]\n]+)?\]\]")
 
 
@@ -152,41 +152,74 @@ def relevance(page: dict, term: str, aliases: dict) -> int:
     return 0
 
 
-def query(*, q: str = "", kind: str = "", page_id: str = "", base: Path = KNOWLEDGE) -> dict:
+def query(*, q: str = "", kind: str = "", page_id: str = "", base: Path = KNOWLEDGE,
+          include_drafts: bool = False, cursor: str = "", limit: int | None = None) -> dict:
     if (len(q) > 120 or (page_id and not PAGE_ID.fullmatch(page_id))
+            or (cursor and not PAGE_ID.fullmatch(cursor))
+            or (limit is not None and (type(limit) is not int or not 1 <= limit <= 100))
             or kind not in {"", "overview", *SECTIONS.values()}):
         return {"ok": False, "status": 400, "message": "请检查关键词或页面编号"}
     try:
         pages, aliases, skipped = build_index(manifest(base))
     except (OSError, RuntimeError):
         return {"ok": False, "status": 503, "message": "无法读取知识库目录"}
+    # The cached index is shared by requests. Filter copies only, including backlinks.
+    visible = {key for key, page in pages.items() if include_drafts or page["status"] != "draft"}
+
+    def related(links):
+        return [item for item in links if item["id"] in visible]
+
     if page_id:
-        if page_id not in pages:
+        if page_id not in visible:
             return {"ok": False, "status": 404, "message": "未找到该知识页"}
-        return {"ok": True, "page": pages[page_id]}
+        article = pages[page_id]
+        return {"ok": True, "page": {**article, "links": related(article["links"]),
+                                     "backlinks": related(article["backlinks"])}}
     terms = q.casefold().strip().split()
     ranked = []
     for page in pages.values():
+        if page["id"] not in visible:
+            continue
         scores = [relevance(page, term, aliases) for term in terms]
         if all(scores):
             ranked.append((sum(scores), page))
     ranked.sort(key=lambda item: item[1]["title"])
     ranked.sort(key=lambda item: item[1]["version"], reverse=True)
     ranked.sort(key=lambda item: (item[0], item[1]["id"] == "overview", item[1]["status"] == "active"), reverse=True)
+    results = [page for _, page in ranked if not kind or page["type"] == kind]
+    start = 0
+    if cursor:
+        try:
+            start = next(i + 1 for i, page in enumerate(results) if page["id"] == cursor)
+        except StopIteration:
+            return {"ok": False, "status": 400, "message": "索引已变化，请重新检索"}
+    batch = results[start:start + limit] if limit else results[start:]
     items = [{**link(page), "summary": page["summary"], "version": page["version"], "status": page["status"],
-              "tags": page["tags"], "domain": page["domain"], "references": len(page["backlinks"])}
-             for _, page in ranked if not kind or page["type"] == kind]
-    return {"ok": True, "items": items, "counts": dict(Counter(page["type"] for _, page in ranked)), "skipped": skipped}
+              "tags": page["tags"], "domain": page["domain"], "references": len(related(page["backlinks"]))}
+             for page in batch]
+    return {"ok": True, "items": items, "counts": dict(Counter(page["type"] for _, page in ranked)),
+            "nextCursor": items[-1]["id"] if start + len(items) < len(results) else None,
+            "total": len(results), "skipped": skipped}
+
+
+def request(options: dict) -> dict:
+    """The web and mini program readers share one bounded query contract."""
+    if (not isinstance(options, dict) or options.keys() - {"q", "kind", "id", "drafts", "cursor", "limit"}
+            or not all(isinstance(value, str) for value in options.values())
+            or options.get("drafts", "0") not in {"0", "1"}
+            or not re.fullmatch(r"[0-9]{1,3}", options.get("limit", "20"))):
+        return {"ok": False, "status": 400, "message": "检索参数无效"}
+    return query(q=options.get("q", ""), kind=options.get("kind", ""), page_id=options.get("id", ""),
+                 include_drafts=options.get("drafts") == "1", cursor=options.get("cursor", ""),
+                 limit=int(options.get("limit", "20")))
+
+
 if __name__ == "__main__":
     import json
     import sys
 
     try:
-        options = json.loads(sys.stdin.buffer.read(16_385))
-        if (not isinstance(options, dict) or options.keys() - {"q", "kind", "id"}
-                or not all(isinstance(value, str) for value in options.values())):
-            raise ValueError()
-        result = query(q=options.get("q", ""), kind=options.get("kind", ""), page_id=options.get("id", ""))
+        result = request(json.loads(sys.stdin.buffer.read(16_385)))
     except ValueError:
         result = {"ok": False, "status": 400, "message": "检索条件无效"}
     print(json.dumps(result, ensure_ascii=False))

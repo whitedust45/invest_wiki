@@ -70,7 +70,8 @@ def fetch_batch(market, sessions: list[str], rules: list[dict]) -> dict:
         try:
             return symbol, market.closes(symbol, sessions)
         except FEED_ERRORS:
-            return symbol, {}
+            return symbol, {day: {"date": day, "symbol": symbol, "problem": "行情源暂不可用", "retryable": True}
+                            for day in sessions}
 
     symbols = [item["symbol"] for item in rules if item["activeFrom"] <= sessions[-1]]
     # Keep Tushare's quota limiter serialized; cap parallel public lookups for a personal list.
@@ -94,6 +95,13 @@ def _collect(store, market, channels, now):
         return {"status": "done" if latest else "early"}
     checked = []
     missing = []
+    gaps = []
+
+    def waiting(results):
+        pending = "、".join(r["symbol"] for r in results if r["retryable"])
+        return {"status": "waiting", "dates": checked,
+                "reason": f"{results[0]['date']} {pending} 数据待确认，稍后自动重试", "results": results}
+
     while start <= last:
         end = min(start + timedelta(days=59), last)
         sessions = sorted(set(market.sessions(start.isoformat(), end.isoformat())))
@@ -112,14 +120,21 @@ def _collect(store, market, channels, now):
                 result = evaluate(rule, quote, day, previous)
                 item["last"] = result
                 results.append({**rule.public(), "version": item["version"], "date": day, **result})
-            pending = [r["symbol"] for r in results if r["hit"] is None and not r["reason"].startswith("停牌")]
-            if (pending and day == now.date().isoformat()
-                    and (now.time() < time(20, 30) or len(pending) == len(results))):
-                return {"status": "waiting", "dates": checked,
-                        "reason": "、".join(pending) + " 数据待确认，稍后自动重试", "results": results}
-            if store.record(day, results, channels, now.isoformat(timespec="seconds")):
-                checked.append(day)
-                missing.extend(f"{day} {r['symbol']}" for r in results if r["hit"] is None)
+            pending = sum(r["retryable"] for r in results)
+            if pending and day == now.date().isoformat() and now.time() < time(20, 30):
+                return waiting(results)
+            # Keep trailing outages open even on a weekend or after a restart.
+            # A later confirmed session lets us advance past historical gaps in order.
+            gaps.append((day, results))
+            if pending == len(results):
+                continue
+            for date_key, observations in gaps:
+                if store.record(date_key, observations, channels, now.isoformat(timespec="seconds")):
+                    checked.append(date_key)
+                    missing.extend(f"{date_key} {r['symbol']}" for r in observations if r["hit"] is None)
+            gaps.clear()
+    if gaps:
+        return waiting(gaps[0][1])
     if missing:
         return {"status": "partial", "dates": checked, "reason": "、".join(missing) + " 数据未确认，详见检查记录"}
     if not checked:

@@ -53,3 +53,35 @@ class AlertApiTests(unittest.TestCase):
         self.assertEqual(result["preview"]["date"], "2026-12-11")
         state = request("status")
         self.assertEqual((state["rules"], state["history"], state["lastRun"]), ([], [], None))
+    def test_safe_replay_persists_across_processes_and_does_not_revive_deleted_rules(self):
+        from modules.dividend_alerts.store import AlertStore
+        request = {**self.rule, "_requestId": "local-edit-1"}
+        first = self.cli("rpc", "save", payload=request)
+        retry = self.cli("rpc", "save", payload=request)
+        self.assertTrue(retry["ok"])
+        self.assertEqual(first["rules"], retry["rules"])
+        self.assertNotIn("local-edit-1", str(first))
+        different = {**request, "name": "另一条请求"}
+        self.assertEqual(self.cli("rpc", "save", payload=different)["status"], 409)
+        deletion = {**first["rules"][0], "_requestId": "local-remove-1"}
+        for _ in range(2):
+            self.assertEqual(self.cli("rpc", "remove", payload=deletion)["rules"], [])
+        self.assertEqual(self.cli("rpc", "save", payload=request)["rules"], [])
+        with AlertStore().connection() as conn:
+            self.assertEqual([tuple(row) for row in conn.execute("SELECT action,symbol FROM rule_edits ORDER BY id")],
+                             [("save","000001"),("remove","000001")])
+
+    def test_history_cursor_moves_back_only_and_limits_input(self):
+        from modules.dividend_alerts.api import request
+        from modules.dividend_alerts.store import AlertStore
+        store = AlertStore()
+        for day in ("2026-12-09", "2026-12-10", "2026-12-11"):
+            self.assertTrue(store.record(day, [], {}, day))
+        latest = request("status", {"limit":"2"})
+        self.assertEqual([i["date"] for i in latest["history"]], ["2026-12-11", "2026-12-10"])
+        self.assertEqual(latest["nextCursor"], "2026-12-10")
+        older = request("status", {"limit":"2", "cursor":latest["nextCursor"]})
+        self.assertEqual([i["date"] for i in older["history"]], ["2026-12-09"])
+        self.assertIsNone(older["nextCursor"])
+        for params in ({"cursor":"?"}, {"limit":"0"}, {"limit":"10000"}):
+            self.assertEqual(request("status", params)["status"], 400)

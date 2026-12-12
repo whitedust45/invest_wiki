@@ -96,7 +96,8 @@ const WikiReader = (() => {
       <h3>资料来源 · ${items.length}</h3>
       <ol>${items.map(item => {
         const title = item.title || item.context || item.ref || item.provider || item.type || "来源";
-        const by = [item.author, item.publisher, item.date].filter(Boolean).join(" · ");
+        const by = [item.author, item.publisher || item.original_publisher, item.provider, item.metric, item.date]
+          .filter(value => value && value !== title).join(" · ");
         return `<li>${external(item.url || "", title)} ${by ? `<small>${text(by)}</small>` : ""}</li>`;
       }).join("")}</ol>
     </section>`;
@@ -124,6 +125,7 @@ const WikiReader = (() => {
           <h2 tabindex="-1">${text(page.title)}</h2>
           ${ticker ? `<button type="button" class="soft-button" data-tab="dividend" data-subpage="alerts" data-monitor="${text(ticker.slice(0,6))}">${icon("alerts")}设置收盘提醒</button>` : ""}
           ${page.status === "deprecated" ? `<p class="warn-text">本文已被替代，请参阅新版。</p>${related("新版", newer, "latest") }` : ""}
+          ${page.status === "draft" ? '<p class="warn-text">草稿 · 内容尚待核实</p>' : ""}
           <p class="wiki-date-note">文中的估值与价格以原文日期为准。</p>
           <div class="wiki-body">${markdown(page)}</div>
           ${sources(page.sources)}
@@ -138,7 +140,7 @@ const WikiReader = (() => {
   function resultRow(item) {
     return `<button type="button" class="wiki-row" data-page-id="${text(item.id)}">
         <span class="wiki-category type-${text(item.type)}">${categories[item.type]}</span>
-        <span class="wiki-excerpt"><strong>${text(item.title)}</strong><span>${text(item.summary)}</span></span>
+        <span class="wiki-excerpt"><strong>${item.status === "draft" ? "草稿 · " : ""}${text(item.title)}</strong><span>${text(item.summary)}</span></span>
         <time>${text(item.version)}</time>${icon("right")}
       </button>`;
   }
@@ -154,7 +156,10 @@ const WikiReader = (() => {
         </section>
         <section class="paper wiki-hits">
           <div class="wiki-categories" aria-label="文档分类"></div>
-          <p class="muted-note" role="status">正在查询知识库…</p>
+          <div class="wiki-counts">
+            <p class="muted-note" role="status">正在查询知识库…</p>
+            <label><input type="checkbox" data-drafts>包含草稿</label>
+          </div>
           <div class="wiki-list"></div>
         </section>
       </div>
@@ -171,36 +176,37 @@ const WikiReader = (() => {
     let version = 0;
     let kind = "";
     let timer;
-    let rows = [];
+    const drafts = page.querySelector("[data-drafts]");
+    let cursor = null;
     let loaded = 0;
     let returnScroll = 0;
     input.value = query;
 
-    function loadMore() {
-      list.querySelector("[data-more]")?.remove();
-      const next = rows.slice(loaded, loaded+20);
-      loaded += next.length;
-      list.insertAdjacentHTML("beforeend", next.map(resultRow).join("") + (loaded < rows.length
-        ? `<button class="text-link" type="button" data-more>继续加载（还有 ${rows.length-loaded} 篇）</button>` : ""));
-    }
-
-    async function find() {
+    async function find(append = false) {
       clearTimeout(timer);
       const current = ++version;
       status.textContent = "正在检索…";
+      if (append) {
+        list.querySelector("[data-more]")?.remove();
+      } else {
+        list.replaceChildren();
+        cursor = null;
+        loaded = 0;
+      }
       try {
-        const data = await get({q:input.value.trim(), kind});
+        const data = await get({q:input.value.trim(), kind, drafts:drafts.checked ? "1" : "0",
+          limit:"20", cursor:cursor || ""});
         if (version !== current || !page.isConnected) return;
         const total = Object.values(data.counts).reduce((sum, count) => sum + count, 0);
         filters.innerHTML = Object.entries(categories).map(([key,label]) =>
           `<button type="button" data-kind="${key}" aria-pressed="${key === kind}">${label}<small>${key ? data.counts[key] || 0 : total}</small></button>`
         ).join("");
-        rows = data.items;
-        loaded = 0;
-        status.textContent = (rows.length ? `共 ${rows.length} 篇${input.value.trim() ? " · 按相关度排列" : ""}` : "没有找到匹配的知识页，试试其他关键词或分类。")
+        loaded += data.items.length;
+        cursor = data.nextCursor;
+        status.textContent = (data.total ? `共 ${data.total} 篇${input.value.trim() ? " · 按相关度排列" : ""}` : "没有找到匹配的知识页，试试其他关键词或分类。")
           + (data.skipped ? ` · 有 ${data.skipped} 篇文档未能读取` : "");
-        list.replaceChildren();
-        loadMore();
+        list.insertAdjacentHTML("beforeend", data.items.map(resultRow).join("") + (cursor
+          ? `<button class="text-link" type="button" data-more>继续加载（还有 ${data.total-loaded} 篇）</button>` : ""));
       } catch {
         if (version !== current || !page.isConnected) return;
         status.textContent = "知识库暂时不可用，请检查本地服务。";
@@ -212,7 +218,7 @@ const WikiReader = (() => {
       clearTimeout(timer);
       const current = ++version;
       try {
-        const result = await get({id});
+        const result = await get(drafts.checked ? {id, drafts:"1"} : {id});
         if (current !== version || !page.isConnected) return;
         if (!search.hidden) returnScroll = window.scrollY;
         if (back) trail.pop();
@@ -241,7 +247,7 @@ const WikiReader = (() => {
         window.scrollTo(0, returnScroll);
         input.focus({preventScroll:true});
       } else if ("more" in attrs) {
-        loadMore();
+        find(true);
       } else if ("kind" in attrs) {
         kind = attrs.kind;
         find();
@@ -253,6 +259,7 @@ const WikiReader = (() => {
         find();
       }
     });
+    drafts.addEventListener("change", () => find());
     input.addEventListener("input", () => {
       version++;
       clearTimeout(timer);

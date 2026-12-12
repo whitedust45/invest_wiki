@@ -59,7 +59,7 @@ global.wx = {
     const {url, header, method, data} = options;
     assert.equal(header.Authorization, "Bearer fixture");
     const route = new URL(url).pathname;
-    calls.push({route, method, data});
+    calls.push({route, method, data, header});
     const response = api(route, method, data);
     if (!response) options.fail({errMsg:"request:fail"});
     else options.success({statusCode:response.status || 200, data:structuredClone(response)});
@@ -85,6 +85,15 @@ const event = (dataset, value) => ({currentTarget:{dataset}, detail:{value}});
 const next = () => new Promise(resolve => setImmediate(resolve));
 
 async function testAlerts() {
+  const prices = require("./alert_price_cases.json");
+  const {createDraft,toRule} = local("./utils/alerts.ts");
+  const fromPrice = priceLow=>toRule({...createDraft(),symbol:"000001",priceLow});
+  for (const [raw,cents,formatted] of prices.valid) {
+    const rule = fromPrice(raw);
+    assert.equal(rule.limits.priceCent.low,cents);
+    assert.equal(createDraft(rule).priceLow,formatted);
+  }
+  for (const raw of prices.invalid) assert.throws(()=>fromPrice(raw),raw);
   const screen = page("alerts");
   const state = {
     ok:true, candidates:[{symbol:"600036",name:"招商银行"}], rules:[], history:[], channels:["desktop"],lastRun:null
@@ -152,7 +161,15 @@ async function testAlerts() {
   screen.chooseOption(event({field:"repeat",value:"crossing"}));
   screen.chooseOption(event({field:"mode",value:"all"}));
   assert.equal(screen.data.preview,"");
+  const write = api;
+  api = () => null;
   await screen.saveRule();
+  assert.equal(screen.data.editing,true);
+  const key = calls.at(-1).header["Idempotency-Key"];
+  assert.ok(key);
+  api = write;
+  await screen.saveRule();
+  assert.equal(calls.at(-1).header["Idempotency-Key"],key);
   assert.equal(screen.data.editing,false);
   assert.equal(state.rules[0].mode,"all");
   assert.equal(state.rules[0].repeat,"crossing");
@@ -180,6 +197,15 @@ async function testAlerts() {
   await next();
   assert.equal(state.rules.length,0);
   assert.equal(screen.data.editing,false);
+  assert.ok(calls.at(-1).header["Idempotency-Key"]);
+  assert.notEqual(calls.at(-1).header["Idempotency-Key"],key);
+  api = (route,method,data)=>({...state,
+    history:[{date:data?.cursor ? "2026-12-10" : "2026-12-11",results:[],delivery:{}}],
+    nextCursor:data?.cursor ? null : "2026-12-11"});
+  await screen.refresh();
+  await screen.moreHistory();
+  assert.deepEqual(screen.data.history.map(row=>row.date),["2026-12-11","2026-12-10"]);
+  assert.equal(screen.data.nextCursor,null);
   api = () => null;
   await screen.refresh();
   assert.ok(screen.data.errorMessage);
@@ -217,6 +243,25 @@ async function testWiki() {
   await reader.search();
   assert.equal(reader.data.items.length,0);
   assert.equal(reader.data.busy,false);
+  const draft = {id:"sample",status:"draft",type:"portfolio",title:"测试草稿",links:[],backlinks:[],
+    tags:[],body:"## 证据",sources:[{type:"data",provider:"Yahoo Finance",metric:"adjusted close",date:"2026-07-02"}]};
+  api = (route,method,query)=>{
+    assert.equal(query.drafts,"1");
+    if (query.id) return {ok:true,page:draft};
+    if (query.cursor) return {ok:true,items:[draft],total:2,nextCursor:null};
+    return {ok:true,items:[moat],total:2,nextCursor:"moat"};
+  };
+  assert.equal(reader.data.includeDrafts,false);
+  await reader.toggleDrafts();
+  assert.equal(reader.data.includeDrafts,true);
+  assert.equal(reader.data.items.length,1);
+  await reader.more();
+  assert.equal(reader.data.items[1].id,draft.id);
+  await reader.openPage(event({id:draft.id}));
+  if (compiler) {
+    const view = rendered("wiki",reader.data);
+    for(const word of ["草稿","Yahoo Finance","adjusted close","2026-07-02"]) assert.ok(view.includes(word),word);
+  }
   assert.ok(read("pages/overview/overview.wxml").includes("/pages/wiki/wiki"));
 }
 
@@ -260,6 +305,63 @@ async function testLedgerNavigation(){
     ledger.setData({submissionState:"PREVIEWED"});
     ledger.cancelReplacement();
     assert.equal(ledger.data.submissionState,"IDLE");
+  }
+  const preview = {postings:[],accountProvisioning:[],validationWarnings:[]};
+  const transport = wx.request;
+  ledger.setData({cashFlowTypeIndex:0,instrumentId:"A".repeat(26),quantity:"1",unitPriceCent:"100",
+    corporateActionInstrumentId:"A".repeat(26),corporateActionRatioNumerator:"2",corporateActionRatioDenominator:"1"});
+  try {
+    for(const [kind,state] of [["CashFlow","cashFlowSubmissionState"],["Trade","submissionState"],
+        ["CorporateAction","corporateActionSubmissionState"]]){
+      let pending;
+      wx.request = options=>{ pending = options; };
+      ledger.setData({correctionTargetTransactionId:"original"});
+      const promise = ledger["preview"+kind]();
+      assert.ok(pending?.url.endsWith("/preview"),kind+" should request a preview");
+      ledger.cancelReplacement();
+      pending.success({statusCode:200,data:preview});
+      await promise;
+      assert.equal(ledger.data[state],"IDLE","cancel must invalidate pending "+kind+" preview");
+      pending = null;
+      ledger["confirm"+kind]();
+      assert.equal(pending,null,"cancelled replacement cannot create a transaction");
+    }
+    let pending;
+    wx.request = options=>{ pending = options; };
+    const promise = ledger.previewCashFlow();
+    ledger.onCashFlowAmountInput(event({},"250"));
+    pending.success({statusCode:200,data:preview});
+    await promise;
+    assert.equal(ledger.data.cashFlowSubmissionState,"IDLE","edited amount needs another preview");
+    const toConfirm = ledger.previewCashFlow();
+    pending.success({statusCode:200,data:preview});
+    await toConfirm;
+    assert.equal(ledger.data.cashFlowSubmissionState,"PREVIEWED");
+    pending = null;
+    ledger.setData({strategyKey:"HIGH_DIVIDEND"});
+    ledger.confirmCashFlow();
+    assert.equal(pending,null,"a changed strategy cannot reuse approval");
+    assert.equal(ledger.data.cashFlowSubmissionState,"IDLE");
+    const fresh = ledger.previewCashFlow();
+    pending.success({statusCode:200,data:preview});
+    await fresh;
+    ledger.confirmCashFlow();
+    const first = pending;
+    assert.equal(first.data.amountCent,"250");
+    assert.ok(first.header["Idempotency-Key"]);
+    first.fail({errMsg:"response lost"});
+    await next();
+    assert.equal(ledger.data.cashFlowSubmissionState,"RETRYABLE_ERROR");
+    const retry = ledger.retryCashFlow();
+    assert.notEqual(first,pending);
+    assert.equal(pending.header["Idempotency-Key"],first.header["Idempotency-Key"]);
+    assert.deepEqual(pending.data,first.data);
+    wx.request = transport;
+    pending.success({statusCode:200,data:{transactionId:"test"}});
+    await retry;
+    assert.equal(ledger.data.cashFlowSubmissionState,"SUCCESS");
+  } finally {
+    wx.request = transport;
   }
 }
 

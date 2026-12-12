@@ -58,40 +58,46 @@ class Rule:
         return asdict(self)
 
 
-def positive(raw: object) -> Decimal | None:
+def finite(raw: object) -> Decimal | None:
     try:
         value = Decimal(str(raw))
-        return value if value.is_finite() and value > 0 else None
+        return value if value.is_finite() else None
     except InvalidOperation:
         return None
 
 
-def invalid_close(rule: Rule, quote: dict | None, day: str) -> str:
+def invalid_close(rule: Rule, quote: dict | None, day: str) -> tuple[str, bool]:
+    """A known zero-volume day is final. Other missing observations may still arrive."""
     if not rule.enabled:
-        return "已暂停"
+        return "已暂停", False
     if not quote:
-        return "暂无当天收盘数据，可能停牌或数据延迟"
+        return "暂无当天收盘数据，可能停牌或数据延迟", True
     if quote.get("symbol") != rule.symbol or quote.get("date") != day:
-        return "交易日期或代码不一致"
+        return "交易日期或代码不一致", True
     if quote.get("problem"):
-        return quote["problem"]
+        return quote["problem"], quote.get("retryable", True)
     if not quote.get("source"):
-        return "缺少数据来源"
-    if not positive(quote.get("volume")):
-        return "停牌或缺少有效成交量"
+        return "缺少数据来源", True
+    volume = finite(quote.get("volume"))
+    if volume is None or volume < 0:
+        return "缺少有效成交量", True
+    if volume == 0:
+        return "零成交，可能停牌", False
     if not re.fullmatch(r"[1-9][0-9]{0,11}", str(quote.get("priceCent"))):
-        return "收盘价无效"
-    return ""
+        return "收盘价无效", True
+    return "", False
 
 
 def evaluate(rule: Rule, quote: dict | None, day: str, previous: bool | None = None) -> dict:
-    problem = invalid_close(rule, quote, day)
+    problem, retryable = invalid_close(rule, quote, day)
     if problem:
-        return {"quote": None, "hit": None, "notify": False, "nextState": previous, "matched": [], "reason": problem}
+        return {"quote": None, "hit": None, "notify": False, "nextState": previous,
+                "matched": [], "reason": problem, "retryable": retryable}
     matched, missing = [], []
     for key, limits in rule.limits.items():
-        value = positive(quote.get(key))
-        if value is None:
+        value = finite(quote.get(key))
+        if value is None or value <= 0:
+            retryable |= value is None
             missing.append(METRICS[key])
         elif ("low" in limits and value <= Decimal(limits["low"])) or (
             "high" in limits and value >= Decimal(limits["high"])
@@ -106,6 +112,7 @@ def evaluate(rule: Rule, quote: dict | None, day: str, previous: bool | None = N
     reason = "、".join(missing) + " 缺失或非正" if missing else ""
     return {
         "quote": quote, "hit": hit, "matched": matched, "reason": reason,
+        "retryable": hit is None and retryable,
         "notify": hit is True and (rule.repeat == "daily" or previous is not True),
         "nextState": previous if hit is None else hit,
     }

@@ -98,14 +98,17 @@ class CloseMarket:
             bar, detail = bars[day], values.get(day)
             problem = ""
             price = number(bar[2])
-            if (number(bar[5]) or 0) <= 0:
-                problem = "停牌或缺少成交量"
+            volume = number(bar[5])
+            if volume is None or volume < 0:
+                problem = "缺少有效成交量"
+            elif volume == 0:
+                problem = "零成交，可能停牌"
             elif not price or price < 0 or price * 100 != int(price * 100):
                 problem = "收盘价无效"
             elif detail and price != number(detail["price"]):
                 problem = "行情源收盘价不一致"
             if problem:
-                results[day] = {"date": day, "symbol": symbol, "problem": problem}
+                results[day] = {"date": day, "symbol": symbol, "problem": problem, "retryable": volume != 0}
                 continue
             results[day] = {
                 "date": day, "symbol": symbol, "priceCent": str(int(price * 100)),

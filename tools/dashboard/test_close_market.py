@@ -92,3 +92,14 @@ class CloseMarketTests(unittest.TestCase):
         result = market.closes("000001", [DAY])[DAY]
         self.assertEqual((result["pe"], result["pb"], result["priceCent"]), ("7.1", "1.2", "1112"))
         self.assertIn("Tushare", result["source"])
+    def test_missing_volume_is_retryable_but_confirmed_zero_is_not(self):
+        for raw in (None, "invalid", "-1", "NaN", ""):
+            with self.subTest(raw=raw):
+                self.feed.rows[-1][5] = raw
+                result = self.market.closes("000001", [DAY])[DAY]
+                self.assertNotIn("停牌", result["problem"])
+                self.assertTrue(result["retryable"])
+        self.feed.rows[-1][5] = "0.000"
+        result = self.market.closes("000001", [DAY])[DAY]
+        self.assertIn("停牌", result["problem"])
+        self.assertFalse(result["retryable"])

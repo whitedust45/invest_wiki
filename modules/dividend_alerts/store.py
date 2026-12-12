@@ -1,12 +1,15 @@
 """Private SQLite store shared by the local CLI and the two user interfaces."""
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import os
 import secrets
 import sqlite3
 import time
 from contextlib import closing, contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 from modules.market_data.watchlist import ROOT, extract_high_dividend_instruments
@@ -34,8 +37,8 @@ def candidates() -> list[dict]:
 
 
 class Conflict(ValueError):
-    def __init__(self):
-        super().__init__("这条规则已在其他窗口修改，请刷新后再试")
+    def __init__(self, message="这条规则已在其他窗口修改，请刷新后再试"):
+        super().__init__(message)
 
 
 def ulid() -> str:
@@ -48,6 +51,24 @@ def encode(obj: object) -> str:
     return json.dumps(obj, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
 
+def claim_edit(conn, action: str, symbol: str, payload: dict, key: str | None) -> bool:
+    """Record successful edits in the same transaction as the rule. No credentials or raw keys."""
+    if key is not None and (not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", key)):
+        raise ValueError("请求键格式无效")
+    canonical = json.dumps([action, payload], sort_keys=True, ensure_ascii=False, allow_nan=False)
+    digest = hashlib.sha256(canonical.encode("utf-8")).digest()
+    key_hash = hashlib.sha256(key.encode("ascii")).digest() if key else None
+    if key_hash:
+        existing = conn.execute("SELECT request_hash FROM rule_edits WHERE key_hash=?", (key_hash,)).fetchone()
+        if existing:
+            if existing["request_hash"] != digest:
+                raise Conflict("请求键已用于不同的操作，请重新核对规则")
+            return False
+    conn.execute("INSERT INTO rule_edits(edit_id,action,symbol,key_hash,request_hash) VALUES (?,?,?,?,?)",
+                 (ulid(), action, symbol, key_hash, digest))
+    return True
+
+
 class AlertStore:
     def __init__(self, path: Path | None = None):
         self.path = path or data_dir() / "alerts.sqlite3"
@@ -57,6 +78,10 @@ class AlertStore:
                 CREATE TABLE IF NOT EXISTS rules (
                     id INTEGER PRIMARY KEY, rule_id TEXT UNIQUE NOT NULL, symbol TEXT UNIQUE NOT NULL,
                     version TEXT NOT NULL, active_from TEXT NOT NULL, config TEXT NOT NULL, last_result TEXT
+                );
+                CREATE TABLE IF NOT EXISTS rule_edits (
+                    id INTEGER PRIMARY KEY, edit_id TEXT UNIQUE NOT NULL, action TEXT NOT NULL, symbol TEXT NOT NULL,
+                    key_hash BLOB UNIQUE, request_hash BLOB NOT NULL, changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
                 CREATE TABLE IF NOT EXISTS reports (
                     id INTEGER PRIMARY KEY, report_id TEXT UNIQUE NOT NULL, trade_date TEXT UNIQUE NOT NULL,
@@ -86,33 +111,49 @@ class AlertStore:
                      "activeFrom": row["active_from"], "last": json.loads(row["last_result"] or "null")}
                     for row in conn.execute("SELECT * FROM rules ORDER BY id")]
 
-    def history(self, limit=30) -> list[dict]:
+    def history(self, limit=30, before="") -> list[dict]:
         with self.connection() as conn:
             return [{"date": row["trade_date"], "checkedAt": row["checked_at"],
                      "results": json.loads(row["results"]),
                      "delivery": dict(conn.execute(
                          "SELECT channel,status FROM notifications WHERE report_id=?", (row["report_id"],)))}
-                    for row in conn.execute("SELECT * FROM reports ORDER BY trade_date DESC LIMIT ?", (limit,))]
-    def save(self, data: dict, today: str) -> None:
+                    for row in conn.execute(
+                        "SELECT * FROM reports WHERE trade_date < ? ORDER BY trade_date DESC LIMIT ?",
+                        (before or "9999-12-31", limit))]
+
+    def save(self, data: dict, today: str, *, key: str | None = None) -> None:
         rule = Rule.parse(data)
+        version = data.get("version")
+        if version is not None and not isinstance(version, str):
+            raise ValueError("规则版本无效")
         with self.connection(write=True) as conn:
+            if not claim_edit(conn, "save", rule.symbol, {**rule.public(), "version": version}, key):
+                return
             old = conn.execute("SELECT * FROM rules WHERE symbol=?", (rule.symbol,)).fetchone()
-            if data.get("version") != (old["version"] if old else None):
+            if version != (old["version"] if old else None):
                 raise Conflict()
             config = encode(rule.public())
             if not old:
                 conn.execute("""
                     INSERT INTO rules (rule_id,symbol,version,active_from,config) VALUES (?,?,?,?,?)
                 """, (ulid(), rule.symbol, ulid(), today, config))
-            elif Rule.parse(json.loads(old["config"])) != rule:
-                conn.execute("""
-                    UPDATE rules SET config=?,version=?,active_from=?,last_result=NULL WHERE symbol=?
-                """, (config, ulid(), today, rule.symbol))
+                return
+            previous = Rule.parse(json.loads(old["config"]))
+            if previous == rule:
+                return
+            # A renamed company is still the same signal, including any pending catch-up.
+            same_signal = replace(previous, name=rule.name) == rule
+            conn.execute("""
+                UPDATE rules SET config=?,version=?,active_from=?,last_result=? WHERE symbol=?
+            """, (config, ulid(), old["active_from"] if same_signal else today,
+                  old["last_result"] if same_signal else None, rule.symbol))
 
-    def remove(self, symbol: str, version: str) -> None:
+    def remove(self, symbol: str, version: str, *, key: str | None = None) -> None:
         if not isinstance(symbol, str) or not isinstance(version, str):
             raise ValueError("缺少股票代码或规则版本")
         with self.connection(write=True) as conn:
+            if not claim_edit(conn, "remove", symbol, {"symbol": symbol, "version": version}, key):
+                return
             deleted = conn.execute("DELETE FROM rules WHERE symbol=? AND version=?", (symbol, version))
             if not deleted.rowcount:
                 raise Conflict()

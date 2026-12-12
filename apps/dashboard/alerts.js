@@ -6,21 +6,33 @@ const DividendAlerts = (() => {
   const deliveryNames = {sent: "已提交", pending: "待发", sending: "发送中", failed: "投递失败"};
   const root = "/api/dividend-alerts";
 
-  async function request(action, data, background = false) {
+  const pendingWrites = new Map();
+
+  async function request(action, data, background = false, cursor = "") {
     if (fileMode()) throw new Error("请从本地服务打开账本");
     const options = data ? {
       method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)
     } : {cache: "no-store"};
+    const signature = ["save","remove"].includes(action) ? action + options.body : "";
+    if (signature) {
+      if (!pendingWrites.has(signature)) {
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        pendingWrites.set(signature, Array.from(bytes, byte => byte.toString(16).padStart(2,"0")).join(""));
+      }
+      options.headers["Idempotency-Key"] = pendingWrites.get(signature);
+    }
+    const url = action ? root + "/" + action : cursor ? root + "?cursor=" + encodeURIComponent(cursor) : root;
     let response;
     let result;
     try {
       response = await (background ? fetchWithTimeout : fetchMarketDataApi)(
-        action ? root + "/" + action : root, options, action === "preview" ? 45000 : 10000
+        url, options, action === "preview" ? 45000 : 10000
       );
       result = await response.json();
     } catch {
       throw new Error(action === "preview" ? "暂时无法获取收盘数据，可稍后再预览" : "无法连接提醒服务，请检查本地服务后重试");
     }
+    if (signature && response.status < 500) pendingWrites.delete(signature);
     if (!response.ok || !result.ok) throw new Error(result.message || "未能读取收盘提醒，请重新连接");
     return result;
   }
@@ -31,7 +43,7 @@ const DividendAlerts = (() => {
   }
 
   function cents(yuan) {
-    if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(yuan)) throw new Error("收盘价请填写正数，最多 2 位小数");
+    if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(yuan) || !/[1-9]/.test(yuan)) throw new Error("收盘价请填写正数，最多 2 位小数");
     const [whole, part = ""] = yuan.split(".");
     return (whole + part.padEnd(2, "0")).replace(/^0+(?=\d)/, "");
   }
@@ -145,11 +157,12 @@ const DividendAlerts = (() => {
       </div>`}
     </section>
     <section class="paper watch-history">
-      <div class="paper-title"><h2>检查记录</h2><span class="muted-note">最近 30 个交易日</span></div>
+      <div class="paper-title"><h2>检查记录</h2><span class="muted-note">按交易日倒序</span></div>
       ${run?.checkedAt ? `<p class="run-note">上次检查　${escapeHtml(run.checkedAt.slice(0,16).replace("T"," "))}${run.reason ? " · " + escapeHtml(run.reason) : ""}</p>` : ""}
       ${run?.status === "waiting" ? (run.results || []).map(item => `<div class="report-stock">
         <strong>${escapeHtml(item.name)} · ${outcome(item)}</strong>${detail(item)}</div>`).join("") : ""}
       ${data.history.length ? data.history.map(reportRow).join("") : '<p class="muted-note">暂无收盘记录。启用提醒后，可在这里查看每次检查的数值、来源和发送状态。</p>'}
+      ${data.nextCursor ? '<button class="text-link" type="button" data-watch="more">查看更早记录</button>' : ""}
     </section>
     <details class="paper watch-help">
       <summary>${icon("settings")}检查时间与手机通知${icon("right")}</summary>
@@ -324,7 +337,12 @@ const DividendAlerts = (() => {
       page.setAttribute("aria-busy","true");
       button.disabled = true;
       try {
-        if (action === "toggle") {
+        if (action === "more") {
+          const older = await request("", null, false, data.nextCursor);
+          button.insertAdjacentHTML("beforebegin", older.history.map(reportRow).join(""));
+          data.nextCursor = older.nextCursor;
+          if (!data.nextCursor) button.remove();
+        } else if (action === "toggle") {
           const {name, limits, mode, repeat, enabled, version} = rule;
           render(page, await request("save", {symbol, name, limits, mode, repeat, version, enabled: !enabled}));
         } else {

@@ -292,3 +292,67 @@ class ScheduledTests(unittest.TestCase):
         self.feed = Sessions()
         self.run_at(DAY + "T21:30:00+08:00")
         self.assertEqual(len(self.desktop.received), 1)
+    def test_display_name_edit_preserves_pending_days_and_does_not_rearm_crossing(self):
+        self.store.save(condition(repeat="crossing"), DAY)
+        self.run_at(DAY + "T16:30:00+08:00")
+        original, = self.store.rules()
+        self.store.save({**original, "name": "我的标记"}, "2026-12-15")
+        changed, = self.store.rules()
+        self.assertNotEqual(original["version"], changed["version"])
+        self.assertEqual(changed["activeFrom"], DAY)
+        self.assertEqual(changed["last"]["date"], DAY)
+        self.feed = Sessions([DAY, "2026-12-14", "2026-12-15"])
+        self.run_at("2026-12-15T16:30:00+08:00")
+        self.assertEqual(len(self.desktop.received), 1)
+        self.assertEqual(len(self.store.history()), 3)
+        self.assertEqual(self.store.history()[0]["results"][0]["name"], "我的标记")
+        self.assertEqual(self.store.history()[2]["results"][0]["name"], "示例公司")
+    def test_catch_up_outage_is_not_a_completed_session_even_after_weekend(self):
+        from unittest.mock import Mock
+        self.store.save(condition(), DAY)
+        self.feed.closes = Mock(side_effect=TimeoutError("secret"))
+        failed = self.run_at("2026-12-13T09:05:00+08:00")
+        self.assertEqual(failed["status"], "waiting")
+        self.assertNotIn("secret", str(failed))
+        self.assertEqual(self.store.history(), [])
+        self.feed = Sessions()
+        self.run_at("2026-12-13T10:00:00+08:00")
+        self.assertEqual(len(self.desktop.received), 1)
+        self.assertIn(DAY, self.desktop.received[0][0])
+
+    def test_invalid_volume_retries_and_delay_does_not_rearm_a_crossing(self):
+        self.store.save(condition(), DAY)
+        self.feed.rows[("600036", DAY)] = quote(volume=None)
+        self.assertEqual(self.run_at(DAY + "T16:30:00+08:00")["status"], "waiting")
+        self.assertFalse(self.store.history())
+        self.feed = Sessions()
+        self.run_at(DAY + "T17:15:00+08:00")
+        self.assertEqual(len(self.desktop.received), 1)
+
+    def test_known_nonpositive_pe_and_halt_are_final_even_without_other_stocks(self):
+        self.store.save(condition(limits={"pe": {"low": "8"}}), DAY)
+        self.store.save(condition("000001"), DAY)
+        self.feed.rows[("600036", DAY)] = quote(pe="-2")
+        self.feed.rows[("000001", DAY)] = quote("000001", volume="0")
+        result = self.run_at(DAY + "T16:30:00+08:00")
+        self.assertEqual(result["status"], "partial")
+        report, = self.store.history()
+        self.assertTrue(all(r["hit"] is None and not r["retryable"] for r in report["results"]))
+        self.assertFalse(self.desktop.received)
+
+    def test_retry_decision_is_independent_of_display_text(self):
+        self.store.save(condition(), DAY)
+        self.feed.rows[("600036", DAY)] = quote(problem="停牌状态尚不明确", retryable=True)
+        self.assertEqual(self.run_at(DAY + "T16:30:00+08:00")["status"], "waiting")
+        self.feed.rows[("600036", DAY)] = quote(problem="当日无交易", retryable=False)
+        self.assertEqual(self.run_at(DAY + "T17:15:00+08:00")["status"], "partial")
+        self.assertFalse(self.desktop.received)
+
+    def test_gaps_do_not_block_newer_verified_sessions(self):
+        self.store.save(condition(), DAY)
+        self.feed = Sessions([DAY, "2026-12-14"])
+        self.feed.rows[("600036", DAY)] = None
+        self.run_at("2026-12-14T16:30:00+08:00")
+        self.assertEqual([r["date"] for r in self.store.history()], ["2026-12-14", DAY])
+        self.assertEqual(len(self.desktop.received), 1)
+        self.assertIn("2026-12-14", self.desktop.received[0][0])

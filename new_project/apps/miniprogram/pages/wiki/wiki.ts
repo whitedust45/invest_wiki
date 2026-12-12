@@ -7,12 +7,12 @@ const filters = [
 ];
 
 interface Link {id:string; title:string; type:string}
-interface ListItem extends Link {version:string; summary:string}
-interface Source {date?:string; title?:string; context?:string; author?:string; url?:string; publisher?:string; type:string}
+interface ListItem extends Link {version:string; summary:string; status:string}
+interface Source {date?:string; title?:string; context?:string; author?:string; url?:string; publisher?:string; type:string;
+  ref?:string; provider?:string; metric?:string; original_publisher?:string}
 interface Article extends ListItem {
   body:string;
   tags:string[];
-  status:string;
   effective_date?:string;
   sources:Source[];
   links:Link[];
@@ -23,7 +23,9 @@ interface Data {
   kind:string;
   filters:typeof filters;
   items:ListItem[];
-  limit:number;
+  nextCursor:string|null;
+  total:number;
+  includeDrafts:boolean;
   article:Article|null;
   paragraphs:{style:string;content:string}[];
   ticker:string;
@@ -35,7 +37,9 @@ interface Methods {
   onQuery(event:WechatMiniprogram.Input):void;
   search():Promise<void>;
   filter(event:WechatMiniprogram.TouchEvent):void;
-  more():void;
+  toggleDrafts():Promise<void>;
+  more():Promise<void>;
+  loadResults(append:boolean):Promise<void>;
   openPage(event:WechatMiniprogram.TouchEvent):Promise<void>;
   backToList():void;
 }
@@ -53,7 +57,8 @@ function paragraphs(article: Article) {
 }
 
 Page<Data,Methods>({
-  data:{query:"",kind:"",filters,items:[],limit:20,article:null,paragraphs:[],ticker:"",busy:false,errorMessage:"",skipped:0},
+  data:{query:"",kind:"",filters,items:[],nextCursor:null,total:0,includeDrafts:false,
+    article:null,paragraphs:[],ticker:"",busy:false,errorMessage:"",skipped:0},
 
   onLoad(options) {
     if (!wx.getStorageSync("investment.accessToken")) {
@@ -65,18 +70,30 @@ Page<Data,Methods>({
   },
 
   onQuery(event) {
-    this.setData({query:event.detail.value});
+    this.setData({query:event.detail.value,nextCursor:null});
   },
 
   async search() {
+    await this.loadResults(false);
+  },
+
+  async toggleDrafts() {
+    if (this.data.busy) return;
+    this.setData({includeDrafts:!this.data.includeDrafts});
+    await this.search();
+  },
+
+  async loadResults(append) {
     if (this.data.busy) return;
     this.setData({busy:true,errorMessage:"",article:null});
     try {
-      const response = await request<{items:ListItem[];skipped:number}>(route,"GET",
-        {q:this.data.query.trim(),kind:this.data.kind});
-      this.setData({items:response.items,skipped:response.skipped || 0,limit:20});
+      const response = await request<{items:ListItem[];skipped:number;nextCursor:string|null;total:number}>(
+        route,"GET",{q:this.data.query.trim(),kind:this.data.kind,drafts:this.data.includeDrafts ? "1" : "0",
+          cursor:append ? this.data.nextCursor : "",limit:"20"});
+      this.setData({items:append ? this.data.items.concat(response.items) : response.items,
+        total:response.total,skipped:response.skipped || 0,nextCursor:response.nextCursor || null});
     } catch (error) {
-      this.setData({items:[],errorMessage:(error as Error)?.message || "无法读取知识库，请检查本地服务后重试。"});
+      this.setData({items:[],total:0,nextCursor:null,errorMessage:(error as Error)?.message || "无法读取知识库，请检查本地服务后重试。"});
     } finally {
       this.setData({busy:false});
     }
@@ -88,15 +105,16 @@ Page<Data,Methods>({
     void this.search();
   },
 
-  more() {
-    this.setData({limit:this.data.limit+20});
+  async more() {
+    if (this.data.nextCursor) await this.loadResults(true);
   },
 
   async openPage(event) {
     if (this.data.busy) return;
     this.setData({busy:true,errorMessage:""});
     try {
-      const {page} = await request<{page:Article}>(route,"GET",{id:event.currentTarget.dataset.id});
+      const {page} = await request<{page:Article}>(route,"GET",{
+        id:event.currentTarget.dataset.id,drafts:this.data.includeDrafts ? "1" : "0"});
       const ticker = page.type === "entity" ? page.tags.find(tag=>/^\d{6}\.(SH|SZ)$/.test(tag))?.slice(0,6) : "";
       this.setData({article:page, paragraphs:paragraphs(page), ticker:ticker || ""});
       wx.pageScrollTo({scrollTop:0,duration:0});

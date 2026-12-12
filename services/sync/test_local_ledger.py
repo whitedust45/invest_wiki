@@ -129,3 +129,27 @@ class LocalLedgerTests(unittest.TestCase):
         self.assertEqual(self.request("/api/wiki", Origin="https://elsewhere.test")[0], 403)
         self.assertNotEqual(self.request("/api/wiki", "POST", {})[0], 200)
         self.assertEqual(self.request("/knowledge/wiki/overview.md")[0], 404)
+    def test_wiki_drafts_are_explicit_and_pagination_is_validated(self):
+        path = "/api/wiki?id=qld-qqq-120ma-tactical-strategy"
+        self.assertEqual(self.request(path)[0], 404)
+        self.assertEqual(json.loads(self.request(path + "&drafts=1")[2])["page"]["status"], "draft")
+        self.assertEqual(self.request(path + "&drafts=off")[0], 400)
+        first = json.loads(self.request("/api/wiki?limit=2")[2])
+        self.assertEqual(len(first["items"]), 2)
+        second = json.loads(self.request("/api/wiki?limit=2&cursor=" + first["nextCursor"])[2])
+        self.assertNotEqual(first["items"][0], second["items"][0])
+        self.assertEqual(self.request("/api/wiki?limit=1000000")[0], 400)
+    def test_rule_writes_replay_only_the_same_request_and_do_not_expose_key(self):
+        import os
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, {"INVEST_ALERT_HOME": home}))
+        root = "/api/dividend-alerts"
+        item = {"symbol": "600036", "limits": {"pe": {"low": "8"}}}
+        headers = {"Idempotency-Key": "profile-001"}
+        for _ in range(2):
+            status, _, data = self.request(root + "/save", "POST", item, **headers)
+            self.assertEqual(status, 200)
+            self.assertNotIn(b"profile-001", data)
+        self.assertEqual(self.request(root + "/save", "POST", {**item, "enabled":False}, **headers)[0], 409)
+        self.assertEqual(self.request(root + "?limit=0")[0], 400)
+        self.assertIsNone(json.loads(self.request(root + "?limit=1")[2])["nextCursor"])

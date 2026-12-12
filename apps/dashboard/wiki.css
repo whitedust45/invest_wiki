@@ -23,6 +23,11 @@
 .wiki-categories small { margin-left: 6px; color: inherit; }
 .wiki-categories button[aria-pressed=true], .wiki-categories button:hover { color: var(--accent-strong); background: var(--mint); font-weight: 600; }
 .wiki-categories button:focus-visible, .find-quick button:focus-visible { outline-offset: -3px; }
+.wiki-counts, .wiki-counts label { display: flex; align-items: center; gap: 8px; }
+.wiki-counts { justify-content: space-between; margin-bottom: 8px; }
+.wiki-counts .muted-note { margin: 0; }
+.wiki-counts label { min-height: 40px; flex-shrink: 0; cursor: pointer; font-size: 13px; color: var(--muted); }
+.wiki-counts input { width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--accent); }
 .wiki-list { display: grid; grid-template-columns: minmax(0, 1fr); }
 .wiki-list > .text-link { margin-block: 8px; }
 .wiki-row {
