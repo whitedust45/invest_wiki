@@ -290,6 +290,8 @@ interface LedgerPageData {
   cashFlowDestinationIndex: number;
   cashFlowOccurredOn: string;
   cashFlowAmountCent: string;
+  cashFlowAmountDisplay: string;
+  unitPriceDisplay: string;
   cashFlowInstrumentId: string;
   cashFlowTaxWithheldCent: string;
   cashFlowEntitlementDate: string;
@@ -585,6 +587,8 @@ Page<LedgerPageData, LedgerPageMethods>({
     cashFlowDestinationIndex: 0,
     cashFlowOccurredOn: today(),
     cashFlowAmountCent: "",
+    cashFlowAmountDisplay: "",
+    unitPriceDisplay: "",
     cashFlowInstrumentId: "",
     cashFlowTaxWithheldCent: "0",
     cashFlowEntitlementDate: today(),
@@ -750,7 +754,9 @@ Page<LedgerPageData, LedgerPageMethods>({
         futuresAccountIndex,
         futuresRollCloseAccountIndex,
         futuresRollOpenAccountIndex,
-        selectedTradeCurrency: tradeAccounts[tradeAccountIndex]?.currency || ""
+        selectedTradeCurrency: tradeAccounts[tradeAccountIndex]?.currency || "",
+        unitPriceDisplay: amountHint(this.data.unitPriceCent, tradeAccounts[tradeAccountIndex]),
+        cashFlowAmountDisplay: amountHint(this.data.cashFlowAmountCent, tradeAccounts[cashFlowSourceIndex])
       });
     } catch (error) {
       const problem = error as {message?: string};
@@ -1116,6 +1122,8 @@ Page<LedgerPageData, LedgerPageMethods>({
         futuresRollCloseAccountIndex: tradeAccountIndex,
         futuresRollOpenAccountIndex: tradeAccountIndex,
         selectedTradeCurrency: account.currency,
+        unitPriceDisplay: amountHint(this.data.unitPriceCent, account),
+        cashFlowAmountDisplay: amountHint(this.data.cashFlowAmountCent, account),
         displayName: ""
       });
     } catch (error) {
@@ -1680,6 +1688,8 @@ Page<LedgerPageData, LedgerPageMethods>({
     previews.get(this)?.delete("Trade");
     this.setData({
       ...patch,
+      unitPriceDisplay: amountHint(patch.unitPriceCent ?? this.data.unitPriceCent,
+        this.data.tradeAccounts[patch.tradeAccountIndex ?? this.data.tradeAccountIndex]),
       previewPostings: [],
       accountProvisioning: [],
       validationWarnings: [],
@@ -1694,6 +1704,8 @@ Page<LedgerPageData, LedgerPageMethods>({
     previews.get(this)?.delete("CashFlow");
     this.setData({
       ...patch,
+      cashFlowAmountDisplay: amountHint(patch.cashFlowAmountCent ?? this.data.cashFlowAmountCent,
+        this.data.tradeAccounts[patch.cashFlowSourceIndex ?? this.data.cashFlowSourceIndex]),
       cashFlowPreviewPostings: [],
       cashFlowSubmissionState: "IDLE",
       cashFlowPendingIdempotencyKey: "",
@@ -2347,6 +2359,10 @@ function today(): string {
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${now.getFullYear()}-${month}-${day}`;
+}
+
+function amountHint(raw: string, account?: CashAccount): string {
+  return account && /^[1-9][0-9]*$/.test(raw.trim()) ? formatMinorUnit(raw.trim(), account.currency) : "";
 }
 
 function formatMinorUnit(amountCent: string, currency: Currency): string {

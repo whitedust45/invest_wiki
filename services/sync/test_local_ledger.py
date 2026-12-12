@@ -57,7 +57,7 @@ class LocalLedgerTests(unittest.TestCase):
         self.assertEqual(len(json.loads(self.request("/api/ledger/backups")[2])["backups"]), 1)
     def test_public_static_files_exclude_project_sources_and_all_private_state(self):
         for path in ("/apps/dashboard/index-desktop.html", "/apps/dashboard/index.html",
-                     "/apps/dashboard/app.js", "/apps/dashboard/data/position-quotes.json"):
+                     "/apps/dashboard/app.js", "/apps/dashboard/ledger-storage.js", "/apps/dashboard/data/position-quotes.json"):
             with self.subTest(path=path):
                 self.assertEqual(self.request(path)[0], 200)
         for path in ("/AGENTS.md", "/.git/config", "/services/sync/.env", "/knowledge/raw/",
@@ -153,3 +153,52 @@ class LocalLedgerTests(unittest.TestCase):
         self.assertEqual(self.request(root + "/save", "POST", {**item, "enabled":False}, **headers)[0], 409)
         self.assertEqual(self.request(root + "?limit=0")[0], 400)
         self.assertIsNone(json.loads(self.request(root + "?limit=1")[2])["nextCursor"])
+    def test_optional_launcher_opens_desktop_only_after_binding_and_uses_loopback(self):
+        with patch.object(ledger, "ThreadingHTTPServer") as http, patch("webbrowser.open") as browser:
+            http.return_value.server_port = 8775
+            self.assertEqual(ledger.main(["--open", "--host", "127.0.0.1", "--port", "8775"]), 0)
+            browser.assert_called_once_with("http://127.0.0.1:8775/")
+            http.return_value.serve_forever.assert_called_once()
+            http.return_value.server_close.assert_called_once()
+            browser.reset_mock()
+            self.assertEqual(ledger.main([]), 0)
+            browser.assert_not_called()
+
+    def test_launcher_reuses_verified_local_service_only(self):
+        import errno
+        port = self.server.server_address[1]
+        args = ["--open", "--host", "127.0.0.1", "--port", str(port)]
+        with patch.object(ledger, "ThreadingHTTPServer", side_effect=OSError(errno.EADDRINUSE,"busy")), \
+                patch("webbrowser.open") as browser:
+            self.assertEqual(ledger.main(args),0)
+            browser.assert_called_once_with(f"http://127.0.0.1:{port}/")
+            browser.reset_mock()
+            with patch.object(self.handler, "handle_sync_health",
+                              lambda service: service.send_json(200, {"service":"different"})):
+                with self.assertRaises(SystemExit):
+                    ledger.main(args)
+            browser.assert_not_called()
+    def test_live_price_is_same_origin_filtered_json_without_third_party_scripts(self):
+        headers = self.request("/apps/dashboard/index-desktop.html")[1]
+        self.assertIn("script-src 'self';",headers.get("Content-Security-Policy",""))
+        path = "/api/market-data/quote?symbol="
+        quote = {"symbol":"600036", "price":33.25, "source":"腾讯A股", "trade_time":"20261211150100",
+                 "fallback_reason":"private details", "extra":"private"}
+        with patch("modules.market_data.providers.FreeMarketDataProvider.fetch_quote",return_value=quote) as fetch:
+            for invalid in ("", "AAPL", "invalid", "600036&symbol=600000"):
+                self.assertEqual(self.request(path + invalid)[0],400)
+            self.assertEqual(self.request(path + "600036", Origin="https://different.test")[0],403)
+            fetch.assert_not_called()
+            status, _, data = self.request(path + "600036")
+            self.assertEqual(status,200)
+            self.assertNotIn(b"private",data)
+            self.assertEqual(json.loads(data)["quote"],
+                {"symbol":"600036","price":"33.25","currency":"CNY","source":"腾讯A股","trade_time":"20261211150100"})
+            fetch.assert_called_once_with("600036")
+            for invalid in ({"price":float("nan")},{"price":-1},{"symbol":"000001"},{"trade_time":""}):
+                fetch.return_value = {**quote,**invalid}
+                self.assertEqual(self.request(path + "600036")[0],503)
+            fetch.side_effect = TimeoutError("secret")
+            status, _, data = self.request(path + "600036")
+            self.assertEqual(status,503)
+            self.assertNotIn(b"secret",data)

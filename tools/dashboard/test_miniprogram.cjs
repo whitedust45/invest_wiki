@@ -276,6 +276,24 @@ async function testLedgerNavigation(){
   await ledger.loadAccounts();
   select("cash");
   ledger.onCashFlowAmountInput(event({},"125"));
+  assert.equal(ledger.data.cashFlowAmountDisplay,"CNY 1.25");
+  api = () => ({items:[{accountId:"a",status:"ACTIVE",currency:"CNY",displayName:"人民币"},
+    {accountId:"b",status:"ACTIVE",currency:"USD",displayName:"美元"}]});
+  await ledger.loadAccounts();
+  ledger.onCashFlowSourceChange(event({},1));
+  assert.equal(ledger.data.cashFlowAmountDisplay,"USD 1.25");
+  ledger.onCashFlowAmountInput(event({},"123456789012345678"));
+  assert.equal(ledger.data.cashFlowAmountDisplay,"USD 1234567890123456.78");
+  if (compiler) assert.ok(rendered("ledger",ledger.data).includes("USD 1234567890123456.78"));
+  ledger.onCashFlowAmountInput(event({},"1.25"));
+  assert.equal(ledger.data.cashFlowAmountDisplay,"");
+  ledger.onCashFlowAmountInput(event({},"125"));
+  ledger.onCashFlowSourceChange(event({},0));
+  ledger.onUnitPriceInput(event({},"666"));
+  assert.equal(ledger.data.unitPriceDisplay,"CNY 6.66");
+  ledger.onTradeAccountChange(event({},1));
+  assert.equal(ledger.data.unitPriceDisplay,"USD 6.66");
+  ledger.onTradeAccountChange(event({},0));
   select("history");
   select("cash");
   assert.equal(ledger.data.cashFlowAmountCent,"125");

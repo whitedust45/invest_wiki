@@ -547,6 +547,19 @@ for (const [key,label,figures] of [
 const none = visual("dividend",{highDividend:0,hardCash:0,reverseRepo:0},{});
 assert.ok(!none.includes("NaN") && !none.includes("Infinity"));
 
+for (const invalid of [
+  {ledger:{entries:[null],settings:{}}},
+  {ledger:{entries:["not an entry"],settings:{}}},
+  {ledger:{entries:[{module:"dividend",action:"buy",amount:"NaN"}],settings:{}}},
+  {ledger:{entries:[],settings:[]}},
+  {...sampleBackup,history:[null]},
+  {...sampleBackup,history:[{date:"bad",nav:1}]},
+  {...sampleBackup,valuation:[]},
+  {...sampleBackup,schemaVersion:100}
+]) {
+  assert.throws(()=>core.validateFullBackupPayload(invalid), "reject unsafe backup " + JSON.stringify(invalid));
+}
+
 const prices = JSON.parse(readFileSync(resolve(root,"tools/dashboard/alert_price_cases.json"),"utf8"));
 const alertSource = readFileSync(resolve(root,"apps/dashboard/alerts.js"),"utf8");
 const amounts = new Function(extractFrom(alertSource,"cents") + "\n" + extractFrom(alertSource,"currency")

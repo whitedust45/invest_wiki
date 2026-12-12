@@ -186,6 +186,7 @@ const defaultSettings = {
 let currentTab = "overview";
 let currentSubpage = "home";
 let editingId = null;
+let editingOriginal = null;
 let dailyHistorySyncing = false;
 const ledgerFilters = {};
 let ledgerMirrorTimer = null;
@@ -577,7 +578,7 @@ function loadLedger() {
       };
     }
   } catch {
-    // Fall through to a clean ledger.
+    // The recovery screen handles invalid data. Writes are blocked until an explicit restore.
   }
   return {
     entries: [],
@@ -597,6 +598,7 @@ function normalizeLedgerForStorage(ledger) {
 }
 
 function saveLedger(ledger, options = {}) {
+  if (!options.recovery && !LedgerStorage.ready()) return false;
   const next = normalizeLedgerForStorage(ledger);
   const saved = writeLocalStorage(ledgerKey, JSON.stringify(next), "账本");
   if (!saved) return false;
@@ -630,6 +632,13 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 1200) {
   }
 }
 
+function cancelPendingBackups() {
+  window.clearTimeout(ledgerMirrorTimer);
+  window.clearTimeout(remoteSyncTimer);
+  ledgerMirrorTimer = remoteSyncTimer = null;
+  pendingLedgerMirror = null;
+}
+
 function scheduleLedgerMirror(ledger) {
   if (!ledgerServiceAvailable()) return;
   pendingLedgerMirror = normalizeLedgerForStorage(ledger);
@@ -654,7 +663,7 @@ async function postLedgerSnapshot(ledger, timeoutMs = 1800) {
 }
 
 async function mirrorLedgerSnapshot(ledger) {
-  if (!ledgerServiceAvailable() || !ledger) return;
+  if (!ledgerServiceAvailable() || !ledger || !LedgerStorage.ready(true)) return;
   try {
     const payload = await postLedgerSnapshot(ledger);
     if (payload && payload.snapshot) {
@@ -693,8 +702,14 @@ async function offerLedgerBackupRestore() {
   if (!localLedgerStorageEmpty()) return;
   if (sessionStorage.getItem(ledgerBackupPromptKey) === "cancelled") return;
   const snapshot = await fetchLatestLedgerSnapshot();
-  if (!snapshot || !snapshot.ledger) return;
-  const ledger = normalizeLedgerForStorage(snapshot.ledger);
+  if (!snapshot?.ledger || !localLedgerStorageEmpty() || !LedgerStorage.ready(true)) return;
+  let ledger;
+  try {
+    ledger = validateFullBackupPayload({ledger:snapshot.ledger}).ledger;
+  } catch {
+    showToast("本机快照格式异常，已跳过恢复","error");
+    return;
+  }
   const count = ledger.entries.length;
   const createdAt = displayDateTime(snapshot.created_at);
   if (!window.confirm(`检测到本机 SQLite 账本备份（${createdAt}，${count} 笔流水）。是否恢复到当前浏览器？`)) {
@@ -785,6 +800,9 @@ function ledgerBackupPanel(ledger) {
 }
 
 function renderLedgerBackupPanel() {
+  const rows = document.querySelector("[data-recovery-snapshots]");
+  if (rows) rows.innerHTML = ledgerBackupRows();
+  if (LedgerStorage.issue()) return;
   const panel = document.querySelector("#ledgerBackupPanel");
   const summary = document.querySelector("#overviewSettingsSummary");
   const ledger = loadLedger();
@@ -828,6 +846,7 @@ async function refreshLedgerBackups(options = {}) {
 }
 
 async function manualLedgerBackup() {
+  if (!LedgerStorage.ready()) return;
   if (!ledgerServiceAvailable()) {
     showLocalServiceGuide("ledger");
     ledgerBackupState = {
@@ -866,9 +885,16 @@ async function restoreLedgerBackup(snapshotId) {
     showToast("读取该 SQLite 快照失败", "error");
     return;
   }
-  const ledger = normalizeLedgerForStorage(snapshot.ledger);
+  let ledger;
+  try {
+    ledger = validateFullBackupPayload({ledger:snapshot.ledger}).ledger;
+  } catch {
+    showToast("快照格式异常，未修改当前账本","error");
+    return;
+  }
   if (!confirmDanger(`确认用 SQLite 快照 #${snapshot.id} 覆盖当前浏览器账本？当前 localStorage 会被替换，SQLite 历史仍保留。`)) return;
-  if (!saveLedger(ledger)) return;
+  if (!saveLedger(ledger, {recovery:true,skipMirror:true,skipRemoteSync:true})) return;
+  cancelPendingBackups();
   render();
   await refreshLedgerBackups({ silent: true });
   showToast(`已恢复快照 #${snapshot.id}，共 ${ledger.entries.length} 笔流水`, "success");
@@ -890,6 +916,7 @@ function loadPositionValuations() {
 }
 
 function savePositionValuations(valuations, options = {}) {
+  if (!LedgerStorage.ready()) return false;
   const saved = writeLocalStorage(positionValuationKey, JSON.stringify(valuations), "持仓估值");
   if (saved && !options.skipRemoteSync) scheduleAutoRemoteSync("positionValuations");
   return saved;
@@ -1957,6 +1984,13 @@ function render(context = {}) {
   if (alerts) pageTitle.textContent = "收盘提醒";
   if (currentTab === "wiki") pageTitle.textContent = "投资知识库";
   Workspace.update(currentTab, subpage);
+  const problem = LedgerStorage.update();
+  if (problem && !alerts && currentTab !== "wiki") {
+    pageTitle.textContent = "账本恢复";
+    document.querySelector("#sectionTabs").hidden = true;
+    LedgerStorage.showRecovery(problem);
+    return;
+  }
   if (home) Workspace.home();
   else if (alerts) DividendAlerts.mount(appRoot, context.monitor);
   else if (currentTab === "wiki") WikiReader.mount(appRoot, context.query);
@@ -3946,7 +3980,7 @@ function loadHistory() {
   }
 }
 
-function saveHistory(history, options = {}) {
+function historyForStorage(history) {
   const deduped = [];
   const byDate = new Map();
   history
@@ -3954,7 +3988,12 @@ function saveHistory(history, options = {}) {
     .sort((a, b) => compareDate(a.date, b.date))
     .forEach((point) => byDate.set(point.date, point));
   byDate.forEach((point) => deduped.push(point));
-  const saved = writeLocalStorage(historyKey, JSON.stringify(deduped.slice(-2500)), "历史快照");
+  return JSON.stringify(deduped.slice(-2500));
+}
+
+function saveHistory(history, options = {}) {
+  if (!LedgerStorage.ready()) return false;
+  const saved = writeLocalStorage(historyKey, historyForStorage(history), "历史快照");
   if (saved && !options.skipRemoteSync) scheduleAutoRemoteSync("history");
   return saved;
 }
@@ -4175,7 +4214,8 @@ function buildDailySnapshot(date, ledger, closeHistory, previousSnapshot) {
 }
 
 async function syncDailyHistory(options = {}) {
-  if (dailyHistorySyncing) return loadHistory();
+  if (dailyHistorySyncing || !LedgerStorage.ready(true)) return loadHistory();
+  const stillCurrent = LedgerStorage.capture([ledgerKey,historyKey,positionValuationKey]);
   dailyHistorySyncing = true;
   try {
     const ledger = loadLedger();
@@ -4189,6 +4229,7 @@ async function syncDailyHistory(options = {}) {
     if (dates.length === 0) return history;
 
     const closeHistory = await fetchAshareCloseHistory(ashareSymbolsInLedger(ledger), dates[0], endDate);
+    if (!stillCurrent()) return loadHistory();
     let previousSnapshot = history[history.length - 1] || null;
     dates.forEach((date) => {
       const snapshot = buildDailySnapshot(date, ledger, closeHistory, previousSnapshot);
@@ -4322,16 +4363,18 @@ function renderCharts(data, calc) {
   drawLine(history);
 }
 
+let cachedValuation = null;
 function loadValuation() {
   try {
     const raw = localStorage.getItem(valuationKey);
-    return raw ? JSON.parse(raw) : null;
+    return raw ? JSON.parse(raw) : cachedValuation;
   } catch {
     return null;
   }
 }
 
 function saveValuation(payload, options = {}) {
+  if (!LedgerStorage.ready()) return false;
   const saved = writeLocalStorage(valuationKey, JSON.stringify(payload), "IC/IM 估值");
   if (saved && !options.skipRemoteSync) scheduleAutoRemoteSync("valuation");
   return saved;
@@ -4629,6 +4672,14 @@ function handleEntrySubmit(event) {
     note: form.elements.note.value.trim()
   };
   const index = ledger.entries.findIndex((item) => item.id === id);
+  if (form.dataset.id && (index < 0 || JSON.stringify(ledger.entries[index]) !== editingOriginal)) {
+    const box = form.querySelector("[data-entry-errors]");
+    box.hidden = false;
+    box.textContent = "这笔流水已变化。草稿已保留，请复制需要的内容后重新打开最新记录。";
+    box.setAttribute("role","alert");
+    box.scrollIntoView({block:"nearest"});
+    return;
+  }
   if (index >= 0) ledger.entries[index] = entry;
   else ledger.entries.push(entry);
   if (!saveLedger(ledger)) return;
@@ -4847,75 +4898,26 @@ function marketDataQueryString(symbols, extra) {
   return params.toString();
 }
 
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = src;
-    script.onload = resolve;
-    script.onerror = reject;
-    document.head.appendChild(script);
-    setTimeout(() => {
-      script.remove();
-    }, 30000);
-  });
-}
-
-async function fetchSinaAshareQuote(symbol) {
-  const marketCode = marketCodeForAshare(symbol);
-  if (!marketCode) throw new Error("暂不支持该代码自动同步");
-  const variableName = `hq_str_${marketCode}`;
-  delete window[variableName];
-  await loadScript(`https://hq.sinajs.cn/list=${marketCode}&_=${Date.now()}`);
-  const raw = window[variableName];
-  if (!raw) throw new Error("行情源未返回数据");
-  const fields = String(raw).split(",");
-  const name = fields[0] || symbol;
-  const price = Number(fields[3]);
-  const tradeDate = fields[30] || today();
-  const tradeTime = fields[31] || "";
-  if (!Number.isFinite(price) || price <= 0) throw new Error("行情价格不可用");
-  return {
-    symbol,
-    name,
-    price,
-    source: "新浪A股",
-    updatedAt: tradeDate && tradeTime ? `${tradeDate} ${tradeTime}` : new Date().toISOString()
-  };
-}
-
-async function fetchTencentAshareQuote(symbol) {
-  const marketCode = marketCodeForAshare(symbol);
-  if (!marketCode) throw new Error("暂不支持该代码自动同步");
-  const variableName = `v_${marketCode}`;
-  delete window[variableName];
-  await loadScript(`https://qt.gtimg.cn/q=${marketCode}&_=${Date.now()}`);
-  const raw = window[variableName];
-  if (!raw) throw new Error("备用行情源未返回数据");
-  const fields = String(raw).split("~");
-  const name = fields[1] || symbol;
-  const price = Number(fields[3]);
-  const timestamp = fields[30] || "";
-  if (!Number.isFinite(price) || price <= 0) throw new Error("备用行情价格不可用");
-  return {
-    symbol,
-    name,
-    price,
-    source: "腾讯A股",
-    updatedAt: timestamp || new Date().toISOString()
-  };
-}
-
 async function fetchAshareQuote(symbol) {
-  try {
-    return await fetchSinaAshareQuote(symbol);
-  } catch (sinaError) {
-    try {
-      const quote = await fetchTencentAshareQuote(symbol);
-      return { ...quote, fallbackReason: sinaError.message || "新浪行情不可用" };
-    } catch (tencentError) {
-      throw new Error(`${sinaError.message || "新浪行情不可用"}；${tencentError.message || "腾讯行情不可用"}`);
-    }
-  }
+  if (!marketCodeForAshare(symbol)) throw new Error("暂不支持该代码自动同步");
+  if (!ledgerServiceAvailable()) throw new Error("请从本机服务打开账本后同步行情");
+  const response = await fetchMarketDataApi("/api/market-data/quote?symbol=" + encodeURIComponent(symbol),
+    {cache:"no-store"}, 35000);
+  if (!response.ok) throw new Error("当前行情不可用");
+  const {quote} = await response.json();
+  const price = Number(quote?.price);
+  if (!quote || quote.symbol !== symbol || quote.currency !== "CNY" || !quote.source || !quote.trade_time ||
+      !Number.isFinite(price) || price <= 0) throw new Error("行情缺失或标的不一致");
+  return {symbol, price, source:quote.source, updatedAt:quote.trade_time};
+}
+
+function capturePriceInputs() {
+  const stillCurrent = LedgerStorage.capture([ledgerKey,positionValuationKey]);
+  return () => {
+    if (stillCurrent()) return true;
+    showToast("持仓或估值已变化，已保留最新录入。可再次刷新价格。","info");
+    return false;
+  };
 }
 
 function getPositionByKey(key) {
@@ -4968,6 +4970,8 @@ async function fetchPositionQuote(position, localQuotesPayload = null) {
 }
 
 async function syncPositionPrice(key) {
+  if (!LedgerStorage.ready()) return;
+  const currentInputs = capturePriceInputs();
   const position = getPositionByKey(key);
   if (!position) return;
   const valuations = loadPositionValuations();
@@ -4976,6 +4980,7 @@ async function syncPositionPrice(key) {
   let message = "已同步价格";
   try {
     const quote = await fetchPositionQuote(position);
+    if (!currentInputs()) return;
     valuations[key] = {
       ...current,
       currentPrice: quote.price,
@@ -4985,6 +4990,7 @@ async function syncPositionPrice(key) {
     };
     if (!savePositionValuations(valuations)) return;
   } catch (error) {
+    if (!currentInputs()) return;
     ok = false;
     message = `同步失败：${error.message || "行情不可用"}`;
     valuations[key] = {
@@ -4995,12 +5001,14 @@ async function syncPositionPrice(key) {
     };
     if (!savePositionValuations(valuations)) return;
   }
-  render();
+  renderIfIdle();
   if (!ok && (fileMode() || isUsTicker(position.symbol))) showLocalServiceGuide("quotes");
   showToast(message, ok ? "success" : "error");
 }
 
 async function syncModulePrices(module) {
+  if (!LedgerStorage.ready()) return;
+  const currentInputs = capturePriceInputs();
   const positions = positionsForModule(module).filter(canSyncPosition);
   if (positions.length === 0) {
     showToast("当前模块没有可自动同步的代码", "info");
@@ -5039,8 +5047,8 @@ async function syncModulePrices(module) {
       failed += 1;
     }
   }
-  if (!savePositionValuations(valuations)) return;
-  render();
+  if (!currentInputs() || !savePositionValuations(valuations)) return;
+  renderIfIdle();
   if (failed > 0 && (fileMode() || positions.some((position) => isUsTicker(position.symbol)))) showLocalServiceGuide("quotes");
   showToast(failed > 0 ? `已同步 ${success} 个，失败 ${failed} 个` : `已同步 ${success} 个价格`, failed > 0 ? "error" : "success");
 }
@@ -5064,13 +5072,17 @@ function applyPositionQuotes(payload) {
     applied += 1;
   });
   if (!savePositionValuations(valuations)) return -1;
-  render();
+  renderIfIdle();
   return applied;
 }
 
 async function loadPositionQuotesJson() {
+  if (!LedgerStorage.ready()) return;
+  const currentInputs = capturePriceInputs();
   try {
-    const applied = applyPositionQuotes(await loadLocalPositionQuotes());
+    const quotes = await loadLocalPositionQuotes();
+    if (!currentInputs()) return;
+    const applied = applyPositionQuotes(quotes);
     if (applied < 0) return;
     showToast(applied ? `已应用 ${applied} 条价格` : "价格 JSON 已读取，但没有匹配当前持仓代码", applied ? "success" : "info");
   } catch {
@@ -5150,6 +5162,8 @@ async function refreshMarketData() {
     showToast("市场数据正在刷新", "info");
     return;
   }
+  if (!LedgerStorage.ready()) return;
+  const currentInputs = capturePriceInputs();
   marketDataSyncing = true;
   showToast("已提交后台刷新任务", "info");
   let applied = 0;
@@ -5158,13 +5172,14 @@ async function refreshMarketData() {
     showToast(`后台刷新中：${job.id}`, "info");
     await waitForMarketDataJob(job.id);
     const quotePayload = await loadLocalPositionQuotes({ preferApi: false });
+    if (!currentInputs()) return;
     applied = applyPositionQuotes(quotePayload);
     if (applied < 0) throw new Error("价格保存失败");
     localPositionHistoryCache = null;
     await loadLocalPositionHistoryPayload();
     await syncDailyHistory({ forceToday: true, render: false });
     await loadValuationJson({ silent: true, render: false });
-    render();
+    renderIfIdle();
     showToast(`市场数据后台刷新完成，应用 ${applied} 条价格`, "success");
   } catch {
     showLocalServiceGuide("quotes");
@@ -5223,20 +5238,36 @@ function fullBackupPayload() {
 }
 
 function exportAllData() {
+  if (!LedgerStorage.ready()) return;
   const payload = fullBackupPayload();
   downloadText(`hybrid-barbell-dashboard-full-${today()}.json`, JSON.stringify(payload, null, 2), "application/json");
   showToast(`已导出全部数据：${payload.ledger.entries.length} 笔流水`, "success");
 }
 
 function validateFullBackupPayload(payload) {
-  if (!payload || typeof payload !== "object") throw new Error("备份文件不是 JSON 对象");
-  if (!payload.ledger || typeof payload.ledger !== "object") throw new Error("缺少 ledger");
+  const object = value => value && typeof value === "object" && !Array.isArray(value);
+  const numeric = value => value == null || value === "" ||
+    (["number","string"].includes(typeof value) && Number.isFinite(Number(value)));
+  const dated = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value;
+  if (!object(payload)) throw new Error("备份文件不是 JSON 对象");
+  if (payload.schemaVersion !== undefined && payload.schemaVersion !== 1) throw new Error("不支持此备份版本");
+  if (!object(payload.ledger)) throw new Error("缺少 ledger");
   if (!Array.isArray(payload.ledger.entries)) throw new Error("ledger.entries 必须是数组");
-  if (!payload.ledger.settings || typeof payload.ledger.settings !== "object") throw new Error("ledger.settings 必须是对象");
-  if (payload.positionValuations !== undefined && (payload.positionValuations === null || typeof payload.positionValuations !== "object" || Array.isArray(payload.positionValuations))) {
+  if (!object(payload.ledger.settings)) throw new Error("ledger.settings 必须是对象");
+  if (!payload.ledger.entries.every(entry => object(entry)
+      && (entry.module == null || typeof entry.module === "string") && typeof entry.action === "string"
+      && (entry.date == null || dated(entry.date))
+      && ["amount","fee","quantity","price","multiplier"].every(key=>numeric(entry[key])))) {
+    throw new Error("存在无效流水，请核对模块、动作、日期和金额");
+  }
+  if (payload.positionValuations !== undefined && !object(payload.positionValuations)) {
     throw new Error("positionValuations 必须是对象");
   }
   if (payload.history !== undefined && !Array.isArray(payload.history)) throw new Error("history 必须是数组");
+  if (payload.history && !payload.history.every(item=>object(item) && dated(item.date || item.ts?.slice(0,10))
+      && numeric(item.nav) && numeric(item.totalAssets))) throw new Error("历史快照格式无效");
+  if (payload.valuation != null && !object(payload.valuation)) throw new Error("估值格式无效");
   return {
     ledger: normalizeLedgerForStorage(payload.ledger),
     positionValuations: payload.positionValuations || {},
@@ -5253,13 +5284,19 @@ function restoreFullBackup(payload) {
 }
 
 function applyFullBackupData(data, options = {}) {
-  const writeOptions = { skipRemoteSync: Boolean(options.skipRemoteSync) };
-  if (!saveLedger(data.ledger, writeOptions)) return false;
-  if (!savePositionValuations(data.positionValuations, writeOptions)) return false;
-  if (!saveHistory(data.history, writeOptions)) return false;
-  if (data.valuation && !saveValuation(data.valuation, writeOptions)) return false;
-  if (!data.valuation) localStorage.removeItem(valuationKey);
-  if (!setHistoryViewPeriod(data.historyView, writeOptions)) return false;
+  const recovering = Boolean(LedgerStorage.issue());
+  const ledger = normalizeLedgerForStorage(data.ledger);
+  if (!LedgerStorage.replace([
+    [ledgerKey,JSON.stringify(ledger)],
+    [positionValuationKey,JSON.stringify(data.positionValuations)],
+    [historyKey,historyForStorage(data.history)],
+    [valuationKey,data.valuation ? JSON.stringify(data.valuation) : null],
+    [historyViewKey,data.historyView]
+  ])) return false;
+  cancelPendingBackups();
+  cachedValuation = null;
+  scheduleLedgerMirror(ledger);
+  if (!recovering && !options.skipRemoteSync) scheduleAutoRemoteSync("restore");
   editingId = null;
   render();
   renderValuation(data.valuation);
@@ -5406,6 +5443,7 @@ async function fetchRemoteDashboardState(options = {}) {
 }
 
 async function checkRemoteDashboardState(options = {}) {
+  if (!LedgerStorage.ready(true)) return;
   if (!loadSyncAccessKey() && !options.prompt) {
     remoteSyncState = {
       status: "needs_key",
@@ -5503,6 +5541,7 @@ function scheduleAutoRemoteSync(reason = "local-change") {
 }
 
 async function autoPushRemoteDashboardState(reason = "local-change") {
+  if (!LedgerStorage.ready(true)) return;
   if (remoteSyncInFlight) {
     scheduleAutoRemoteSync(reason);
     return;
@@ -5514,6 +5553,7 @@ async function autoPushRemoteDashboardState(reason = "local-change") {
     const payload = fullBackupPayload();
     const comparable = comparableBackupPayload(payload);
     const remote = await fetchRemoteDashboardState({ prompt: false });
+    if (!LedgerStorage.ready(true) || currentBackupComparable() !== comparable) return;
     const remoteComparable = comparableBackupPayload(remote.data);
     if (remoteComparable === comparable) {
       persistRemoteSyncMarker(remote.data, remote.sha);
@@ -5568,6 +5608,7 @@ async function autoPushRemoteDashboardState(reason = "local-change") {
 }
 
 async function pushRemoteDashboardState() {
+  if (!LedgerStorage.ready()) return;
   const payload = fullBackupPayload();
   const data = validateFullBackupPayload(payload);
   if (!confirmDanger(`确认用本地数据覆盖 Gitee 远端？本地含 ${data.ledger.entries.length} 笔流水。`)) return;
@@ -5618,6 +5659,25 @@ function downloadText(filename, content, type) {
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+}
+
+function loadSampleData() {
+  if (!LedgerStorage.ready()) return;
+  const ledger = loadLedger();
+  const hasData = ledger.entries.length || loadHistory().length || Object.keys(loadPositionValuations()).length;
+  if (hasData && !confirmDanger(`示例数据会覆盖当前 ${ledger.entries.length} 笔流水，并清空历史快照。确认继续？`)) return;
+  const sample = createSampleLedger();
+  if (!LedgerStorage.replace([
+    [ledgerKey, JSON.stringify(normalizeLedgerForStorage(sample))],
+    [positionValuationKey, JSON.stringify(createSamplePositionValuations())],
+    [historyKey, "[]"]
+  ])) return;
+  cancelPendingBackups();
+  scheduleLedgerMirror(sample);
+  editingId = null;
+  render();
+  syncDailyHistory();
+  showToast("已载入示例数据", "success");
 }
 
 function createSampleLedger() {
@@ -5802,6 +5862,7 @@ document.addEventListener("click", (event) => {
     const ledger = loadLedger();
     if (action.dataset.action === "edit-entry") {
       editingId = action.dataset.id;
+      editingOriginal = JSON.stringify(ledger.entries.find(item=>item.id === editingId));
       if (currentTab !== "overview" && currentTab !== "reports") currentSubpage = "entry";
       render();
       focusEntryFormForEdit();
@@ -5832,14 +5893,7 @@ document.addEventListener("click", (event) => {
     } else if (action.dataset.action === "sync-module-prices") {
       syncModulePrices(action.dataset.module);
     } else if (action.dataset.action === "load-sample-data") {
-      const hasData = ledger.entries.length > 0 || loadHistory().length > 0 || Object.keys(loadPositionValuations()).length > 0;
-      if (hasData && !confirmDanger(`示例数据会覆盖当前 ${ledger.entries.length} 笔流水，并清空历史快照。确认继续？`)) return;
-      if (!saveLedger(createSampleLedger())) return;
-      if (!savePositionValuations(createSamplePositionValuations())) return;
-      if (!saveHistory([])) return;
-      render();
-      syncDailyHistory();
-      showToast("已载入示例数据", "success");
+      loadSampleData();
     }
     return;
   }
@@ -5868,25 +5922,15 @@ document.addEventListener("click", (event) => {
   }
 
   if (event.target.closest("#loadSample")) {
-    const ledger = loadLedger();
-    const hasData = ledger.entries.length > 0 || loadHistory().length > 0 || Object.keys(loadPositionValuations()).length > 0;
-    if (hasData && !confirmDanger(`示例数据会覆盖当前 ${ledger.entries.length} 笔流水，并清空历史快照。确认继续？`)) return;
-    if (!saveLedger(createSampleLedger())) return;
-    if (!savePositionValuations(createSamplePositionValuations())) return;
-    if (!saveHistory([])) return;
-    render();
-    syncDailyHistory();
-    showToast("已载入示例数据", "success");
+    loadSampleData();
     return;
   }
 
   if (event.target.closest("#resetData")) {
     if (!confirmDanger("确认清空账本、历史快照、估值和视图设置？此操作无法撤销。")) return;
-    localStorage.removeItem(ledgerKey);
-    localStorage.removeItem(historyKey);
-    localStorage.removeItem(valuationKey);
-    localStorage.removeItem(positionValuationKey);
-    localStorage.removeItem(historyViewKey);
+    if (!LedgerStorage.ready() || !LedgerStorage.replace(LedgerStorage.fields().map(key=>[key,null]))) return;
+    cancelPendingBackups();
+    cachedValuation = null;
     editingId = null;
     render();
     showToast("已清空本地数据", "success");
@@ -5965,6 +6009,8 @@ document.addEventListener("change", async (event) => {
 });
 
 async function loadValuationJson(options = {}) {
+  if (!LedgerStorage.ready(true)) return false;
+  const stillCurrent = LedgerStorage.capture([ledgerKey,valuationKey]);
   const status = document.querySelector("#valuationStatus");
   if (status && !options.silent) status.textContent = "读取中...";
   if (status && options.silent && options.preferApi !== false) status.textContent = "自动刷新中...";
@@ -5979,7 +6025,14 @@ async function loadValuationJson(options = {}) {
     try {
       const response = await fetch(item.url, localApiOptions(item.url));
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      if (!applyValuation(await response.json(), { render: options.render !== false, source: item.source, silent: options.silent })) return false;
+      const payload = await response.json();
+      if (!stillCurrent()) return false;
+      if (options.cacheOnly) {
+        cachedValuation = payload;
+        renderValuation(payload);
+        return true;
+      }
+      if (!applyValuation(payload, { render: options.render !== false, source: item.source, silent: options.silent })) return false;
       if (!options.silent) showToast(item.source === "api" ? "估值已自动刷新" : "估值 JSON 已读取", "success");
       return true;
     } catch (error) {
@@ -6003,9 +6056,16 @@ window.addEventListener("resize", () => {
 
 async function bootstrap() {
   render();
+  if (LedgerStorage.issue()) {
+    refreshLedgerBackups({ silent:true });
+    return;
+  }
   await offerLedgerBackupRestore();
+  if (!LedgerStorage.ready(true)) return;
   refreshLedgerBackups({ silent: true });
-  loadValuationJson({ silent: true, render: true });
+  const {icPbSource, imPbSource} = loadLedger().settings;
+  const auto = icPbSource === "auto" || imPbSource === "auto";
+  if (auto || !loadValuation()) loadValuationJson({silent:true, render:true, preferApi:auto, cacheOnly:!auto});
   syncDailyHistory({ render: true });
   checkRemoteDashboardState({ silent: true });
 }

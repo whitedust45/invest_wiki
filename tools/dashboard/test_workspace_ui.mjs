@@ -1,6 +1,7 @@
 // Runs an isolated local service and disposable Chromium contexts. No real account access.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { ledgerProtection } from "./test_ledger_protection.mjs";
 import { once } from "node:events";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -23,9 +24,14 @@ try {
     page.on("dialog", dialog => dialog.accept());
     page.on("pageerror", error => errors.push(String(error)));
     await page.route("**/*", route => route.request().url().startsWith(host + "/") ? route.continue() : route.abort());
+    if (process.env.UI_A11Y) {
+      await page.route(host+"/test-axe.js",route=>route.fulfill({
+        path:createRequire(import.meta.url).resolve("axe-core/axe.min.js"),contentType:"application/javascript"
+      }));
+    }
     await page.goto(host + "/apps/dashboard/" + (desktop ? "index-desktop.html" : "index.html"));
     if (process.env.UI_A11Y) {
-      await page.addScriptTag({path:createRequire(import.meta.url).resolve("axe-core/axe.min.js")});
+      await page.addScriptTag({url:host+"/test-axe.js"});
     }
     const checkAccess = async section => {
       if (!process.env.UI_A11Y) return;
@@ -140,7 +146,7 @@ try {
     assert.equal((await getRules())[0].enabled,false);
     await page.reload();
     if (process.env.UI_A11Y) {
-      await page.addScriptTag({path:createRequire(import.meta.url).resolve("axe-core/axe.min.js")});
+      await page.addScriptTag({url:host+"/test-axe.js"});
     }
     await page.locator("#watchSummary").getByText(/暂停/).waitFor();
     await button("收盘提醒").click();
@@ -219,6 +225,7 @@ try {
     console.log("Passed browser checks at " + width + "px");
   }
   await ledgerFlow(browser, host);
+  await ledgerProtection(browser, host);
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

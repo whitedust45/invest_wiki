@@ -216,3 +216,4 @@
 }
 .ledger-active { background: #e1f0e9; color: #105746; font-weight: 650; }
 .ledger-units { padding: 19rpx 4rpx 0; font-size: 23rpx; line-height: 1.65; color: #536663; }
+.amount-hint {margin-top:10rpx;color:#126756;font-size:26rpx;font-weight:600;text-align:right;word-break:break-all;}

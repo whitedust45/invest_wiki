@@ -18,7 +18,7 @@ BACKTEST_BRICK_CLI = ROOT / "modules" / "short_term" / "backtest_brick.py"
 BACKTEST_TAIL_CLI = ROOT / "modules" / "short_term" / "backtest_tail.py"
 
 HELP = """使用方式:
-  python3 invest.py ledger [--port 8775]
+  python3 invest.py ledger [--port 8775] [--open]
   python3 invest.py alerts [status|run]
   python3 invest.py market quotes <代码...> [--history-days 260]
   python3 invest.py market valuation [--no-include-basis]
@@ -28,7 +28,7 @@ HELP = """使用方式:
   python3 invest.py short backtest-tail --strategy steady_momentum --symbols-file 股票池.txt --start-date YYYY-MM-DD --end-date YYYY-MM-DD
 
 常用:
-  python3 invest.py ledger
+  python3 invest.py ledger --open
   python3 invest.py market quotes 000858 600036 --history-days 260
   python3 invest.py market valuation
   python3 invest.py short

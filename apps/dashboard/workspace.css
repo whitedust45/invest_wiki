@@ -362,3 +362,10 @@ body .toast { transition-property: transform; }
   .workspace .app-main :is(.value-comparison, .focus-wide) { grid-column: 1 / -1; }
   .workspace .value-comparison { padding: 16px; }
 }
+.recovery { max-width: 780px; display: grid; gap: 16px; margin-inline: auto; }
+.recovery h2, .recovery h3, .recovery p { margin: 0; }
+.recovery h2 { font-size: 21px; }
+.recovery h3 { font-size: 16px; margin-top: 12px; }
+.recovery p { color: var(--muted); line-height: 1.75; }
+.recovery-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+.work-actions [hidden] { display: none; }
