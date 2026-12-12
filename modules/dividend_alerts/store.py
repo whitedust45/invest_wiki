@@ -101,6 +101,10 @@ class AlertStore:
                      "activeFrom": row["active_from"], "last": json.loads(row["last_result"] or "null")}
                     for row in conn.execute("SELECT * FROM rules ORDER BY id")]
 
+    def latest_day(self) -> str:
+        with self.connection() as conn:
+            return conn.execute("SELECT COALESCE(MAX(trade_date), '') FROM reports").fetchone()[0]
+
     def history(self, limit=30, before="") -> list[dict]:
         with self.connection() as conn:
             return [{"date": row["trade_date"], "checkedAt": row["checked_at"],
@@ -147,10 +151,13 @@ class AlertStore:
             deleted = conn.execute("DELETE FROM rules WHERE symbol=? AND version=?", (symbol, version))
             if not deleted.rowcount:
                 raise Conflict()
-    def record(self, day: str, results: list[dict], channels: dict, checked_at: str) -> bool:
+
+    def record(self, day: str, results: list[dict], channels: dict, checked_at: str,
+               *, previous_day: str | None = None) -> bool:
         """Commit observations, crossing state and the delivery queue together."""
         with self.connection(write=True) as conn:
-            if conn.execute("SELECT 1 FROM reports WHERE trade_date >= ?", (day,)).fetchone():
+            latest = conn.execute("SELECT COALESCE(MAX(trade_date), '') FROM reports").fetchone()[0]
+            if latest >= day or (previous_day is not None and latest != previous_day):
                 return False
             active_versions = {row["version"] for row in conn.execute(
                 "SELECT version,config FROM rules WHERE active_from<=?", (day,))
@@ -191,6 +198,7 @@ class AlertStore:
     def mark_delivery(self, notification_id: str, status: str):
         with self.connection(write=True) as conn:
             conn.execute("UPDATE notifications SET status=? WHERE notification_id=?", (status, notification_id))
+
     def last_run(self) -> dict | None:
         with self.connection() as conn:
             row = conn.execute("SELECT payload FROM runs ORDER BY id DESC LIMIT 1").fetchone()

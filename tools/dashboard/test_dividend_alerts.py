@@ -356,3 +356,27 @@ class ScheduledTests(unittest.TestCase):
         self.assertEqual([r["date"] for r in self.store.history()], ["2026-12-14", DAY])
         self.assertEqual(len(self.desktop.received), 1)
         self.assertIn("2026-12-14", self.desktop.received[0][0])
+    def test_overlapping_catchups_use_the_committed_crossing_from_the_previous_close(self):
+        from datetime import datetime
+        from modules.dividend_alerts.runner import check
+        from modules.dividend_alerts.store import AlertStore
+
+        self.store.save(condition(repeat="crossing"), DAY)
+        monday = "2026-12-14"
+        self.feed = Sessions([DAY, monday])
+        closes = self.feed.closes
+
+        def overlap(symbol, sessions):
+            # A second process confirms Friday while this one has only Monday's fresh quote.
+            if DAY in sessions:
+                check(AlertStore(self.path), Sessions([DAY]), self.channels,
+                      datetime.fromisoformat(monday + "T15:45:00+08:00"))
+                return {DAY: None, monday: quote(date=monday, pe="7")}
+            return closes(symbol, sessions)
+
+        self.feed.closes = overlap
+        self.run_at(monday + "T16:30:00+08:00")
+        self.assertEqual([row["date"] for row in self.store.history()], [monday, DAY])
+        self.assertEqual(len(self.desktop.received), 1)
+        self.assertIn(DAY, self.desktop.received[0][0])
+        self.assertFalse(self.store.history()[0]["results"][0]["notify"])

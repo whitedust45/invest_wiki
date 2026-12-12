@@ -52,7 +52,14 @@ def deliver(store: AlertStore, channels: dict):
 def check(store: AlertStore, market, channels: dict, now: datetime) -> dict:
     now = now.astimezone(CHINA)
     try:
-        result = _collect(store, market, channels, now)
+        # An overlapping catch-up can advance the crossing state while quotes are in flight.
+        # Reload once from the new committed close. A busy host can retry on its next trigger.
+        for _ in range(2):
+            result = _collect(store, market, channels, now)
+            if result is not None:
+                break
+        else:
+            result = {"status": "waiting", "reason": "其他检查仍在写入记录，下一轮继续补查"}
     except Conflict:
         result = {"status": "waiting", "reason": "检查期间规则有变化，下一轮重新核对"}
     except FEED_ERRORS:
@@ -80,7 +87,9 @@ def fetch_batch(market, sessions: list[str], rules: list[dict]) -> dict:
         return dict(executor.map(load, symbols))
 
 
-def _collect(store, market, channels, now):
+def _collect(store, market, channels, now) -> dict | None:
+    # Read the date before loading rules. record() checks it in the write transaction.
+    previous_day = store.latest_day()
     rules = [item for item in store.rules() if item["enabled"]]
     if not rules:
         return {"status": "empty"}
@@ -88,11 +97,10 @@ def _collect(store, market, channels, now):
     while last.weekday() >= 5:
         last -= timedelta(days=1)
     start = date.fromisoformat(min(item["activeFrom"] for item in rules))
-    latest = store.history(1)
-    if latest:
-        start = max(start, date.fromisoformat(latest[0]["date"]) + timedelta(days=1))
+    if previous_day:
+        start = max(start, date.fromisoformat(previous_day) + timedelta(days=1))
     if last < start:
-        return {"status": "done" if latest else "early"}
+        return {"status": "done" if previous_day else "early"}
     checked = []
     missing = []
     gaps = []
@@ -129,9 +137,12 @@ def _collect(store, market, channels, now):
             if pending == len(results):
                 continue
             for date_key, observations in gaps:
-                if store.record(date_key, observations, channels, now.isoformat(timespec="seconds")):
-                    checked.append(date_key)
-                    missing.extend(f"{date_key} {r['symbol']}" for r in observations if r["hit"] is None)
+                if not store.record(date_key, observations, channels, now.isoformat(timespec="seconds"),
+                                    previous_day=previous_day):
+                    return None
+                previous_day = date_key
+                checked.append(date_key)
+                missing.extend(f"{date_key} {r['symbol']}" for r in observations if r["hit"] is None)
             gaps.clear()
     if gaps:
         return waiting(gaps[0][1])

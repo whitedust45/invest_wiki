@@ -219,3 +219,11 @@ class LocalLedgerTests(unittest.TestCase):
         for bad in (float("inf"),float("-inf"),float("nan")):
             self.assertEqual(self.request("/api/ledger","POST",{"entries":[{"amount":bad}]})[0],400)
         self.assertEqual(json.loads(self.request("/api/ledger")[2])["snapshot"]["ledger"],snapshot)
+class WindowsConfigurationTests(unittest.TestCase):
+    def test_access_key_on_the_first_line_of_a_bom_file_is_retained(self):
+        with tempfile.TemporaryDirectory() as root:
+            settings = Path(root) / ".env"
+            for encoding in ("utf-8-sig", "utf-8"):
+                with self.subTest(encoding=encoding):
+                    settings.write_text("APP_ACCESS_KEY=local-test\n# no server\n", encoding=encoding)
+                    self.assertEqual(ledger.read_env(settings), {"APP_ACCESS_KEY": "local-test"})

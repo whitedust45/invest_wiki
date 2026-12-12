@@ -92,16 +92,7 @@ def utc_now() -> str:
 
 
 def read_env(path: Path = ENV_FILE) -> dict[str, str]:
-    config: dict[str, str] = {}
-    if not path.exists():
-        return config
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        config[key.strip()] = value.strip()
-    return config
+    return market_api.read_env_file(path)
 
 
 def bounded_int_from_query(query: dict[str, list[str]], key: str, default: int, minimum: int, maximum: int) -> int:

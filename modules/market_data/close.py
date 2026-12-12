@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from http.client import HTTPException
 from urllib.parse import urlencode
@@ -22,7 +22,10 @@ def fetch_json(url: str) -> dict:
 def number(value) -> Decimal | None:
     try:
         amount = Decimal(str(value))
-        return amount if amount.is_finite() else None
+        # Bound formatting and keep cent conversions exact under Decimal's default precision.
+        if not amount.is_finite() or abs(amount.adjusted()) > 24 or len(amount.as_tuple().digits) > 26:
+            return None
+        return amount
     except InvalidOperation:
         return None
 
@@ -41,7 +44,10 @@ class CloseMarket:
 
     def _days(self, code: str, start: str, end: str) -> dict:
         url = f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={code},day,{start},{end},100,"
-        data = self.fetch(url)["data"][code]
+        response = self.fetch(url)
+        if response.get("code") != 0:
+            raise MarketDataError("未确认日线请求成功")
+        data = response["data"][code]
         return {row[0]: row for row in data.get("day", []) if len(row) >= 6 and in_range(row[0], start, end)}
 
     def sessions(self, start: str, end: str) -> list[str]:
@@ -68,14 +74,23 @@ class CloseMarket:
             "filter": f"""(SECURITY_CODE="{symbol}")(TRADE_DATE>='{start}')(TRADE_DATE<='{end}')""",
         })
         response = self.fetch("https://datacenter-web.eastmoney.com/api/data/v1/get?" + query)
-        return {
-            str(row["TRADE_DATE"])[:10]: {
-                "price": row.get("CLOSE_PRICE"), "pe": row.get("PE_TTM"), "pb": row.get("PB_MRQ"),
-                "name": row.get("SECURITY_NAME_ABBR"), "source": "东方财富",
-            }
-            for row in response["result"]["data"]
-            if row.get("SECUCODE") == ts_code_for_symbol(symbol) and row.get("SECURITY_CODE") == symbol
-        }
+        if response.get("success") is not True or response.get("code", 0) != 0:
+            raise MarketDataError("未确认估值请求成功")
+        values = {}
+        code = ts_code_for_symbol(symbol)
+        for row in response["result"]["data"]:
+            if row.get("SECUCODE") != code or row.get("SECURITY_CODE") != symbol:
+                continue
+            try:
+                day = datetime.fromisoformat(row.get("TRADE_DATE")).date().isoformat()
+            except (TypeError, ValueError):
+                continue
+            if in_range(day, start, end):
+                values[day] = {
+                    "price": row.get("CLOSE_PRICE"), "pe": row.get("PE_TTM"), "pb": row.get("PB_MRQ"),
+                    "name": row.get("SECURITY_NAME_ABBR"), "source": "东方财富",
+                }
+        return values
 
     def closes(self, symbol: str, sessions: list[str]) -> dict[str, dict]:
         start, end = min(sessions), max(sessions)
@@ -130,17 +145,34 @@ class CloseMarket:
             ("daily", bars, "ts_code,trade_date,close,vol"),
             ("daily_basic", values, "ts_code,trade_date,close,pe_ttm,pb"),
         ):
-            if all(day in target for day in sessions):
+            needed = set(sessions).difference(target)
+            if endpoint == "daily_basic":
+                needed.update(day for day in sessions if day in values
+                              and any(number(values[day].get(key)) is None for key in ("pe", "pb")))
+            if not needed:
                 continue
             try:
                 for row in self.tushare.query(endpoint, params, fields):
                     day = iso_date(row.get("trade_date"))
-                    if row.get("ts_code") != code or day not in sessions or day in target:
+                    if row.get("ts_code") != code or day not in needed:
                         continue
                     if endpoint == "daily":
                         bars[day] = [day, None, row["close"], None, None, row["vol"]]
-                    else:
+                    elif day not in values:
                         values[day] = {"price": row["close"], "pe": row.get("pe_ttm"), "pb": row.get("pb"),
                                        "source": "Tushare daily_basic"}
+                    else:
+                        self._complete_ratios(values[day], row)
+                    needed.remove(day)
             except FEED_ERRORS:
                 continue
+    @staticmethod
+    def _complete_ratios(detail, row):
+        # Never override an observed loss or mix estimates for different closes.
+        if number(detail["price"]) is None or number(detail["price"]) != number(row.get("close")):
+            return
+        missing = {key: row[field] for key, field in (("pe", "pe_ttm"), ("pb", "pb"))
+                   if number(detail.get(key)) is None and number(row.get(field)) is not None}
+        if missing:
+            detail.update(missing)
+            detail["source"] += " · Tushare daily_basic"

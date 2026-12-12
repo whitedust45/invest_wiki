@@ -103,3 +103,53 @@ class CloseMarketTests(unittest.TestCase):
         result = self.market.closes("000001", [DAY])[DAY]
         self.assertIn("停牌", result["problem"])
         self.assertFalse(result["retryable"])
+    def test_feed_error_flags_override_the_presence_of_old_payloads(self):
+        def failed(url):
+            response = self.feed(url)
+            return {**response, "success": False, "code": 1}
+
+        self.assertFalse(CloseMarket(fetch=failed).closes("000001", [DAY]))
+
+        def failed_values(url):
+            return failed(url) if "eastmoney" in url else self.feed(url)
+
+        price_only = CloseMarket(fetch=failed_values).closes("000001", [DAY])[DAY]
+        self.assertEqual(price_only["priceCent"], "1112")
+        self.assertIsNone(price_only["pe"])
+        self.assertIsNone(price_only["pb"])
+
+    def test_invalid_dates_and_extreme_numbers_do_not_become_trading_facts(self):
+        self.feed.details[0]["TRADE_DATE"] = DAY + "0"
+        result = self.market.closes("000001", [DAY])[DAY]
+        self.assertIsNone(result["pe"])
+        self.feed.details[0]["TRADE_DATE"] = DAY
+        self.feed.details[0]["PE_TTM"] = "1e500"
+        self.assertIsNone(self.market.closes("000001", [DAY])[DAY]["pe"])
+        self.feed.rows[-1][2] = "11.120000000000000000000000000001"
+        self.assertIn("无效", self.market.closes("000001", [DAY])[DAY]["problem"])
+
+    def test_tushare_fills_only_missing_ratios_with_the_same_close(self):
+        from unittest.mock import Mock
+
+        self.feed.details[0]["PB_MRQ"] = None
+        backup = Mock()
+        market = CloseMarket(fetch=self.feed, tushare=backup)
+        detail = dict(ts_code="000001.SZ", trade_date="20261211", pe_ttm="6.5", pb="0.8", close="11.12")
+        backup.query.return_value = [detail]
+        result = market.closes("000001", [DAY])[DAY]
+        self.assertEqual((result["pe"], result["pb"]), ("7.01458", "0.8"))
+        self.assertEqual(backup.query.call_count, 1)
+        self.assertIn("东方财富", result["source"])
+        self.assertIn("Tushare", result["source"])
+        for change in ({"trade_date":"20261210"}, {"ts_code":"600036.SH"}, {"close":"11.15"}):
+            with self.subTest(change=change):
+                backup.query.return_value = [{**detail, **change}]
+                result = market.closes("000001", [DAY])[DAY]
+                self.assertEqual(result["pe"], "7.01458")
+                self.assertIsNone(result["pb"])
+                self.assertNotIn("Tushare", result["source"])
+        self.feed.details[0].update(PB_MRQ="0.86", PE_TTM="-3.5")
+        backup.query.reset_mock()
+        result = market.closes("000001", [DAY])[DAY]
+        backup.query.assert_not_called()
+        self.assertEqual(result["pe"], "-3.5")
