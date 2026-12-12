@@ -89,6 +89,80 @@ paths:
           $ref: '#/components/responses/Problem'
         '409':
           $ref: '#/components/responses/Problem'
+  /api/v1/dividend-alerts:
+    get:
+      summary: 当前本机用户的沪深红利监控、候选与收盘记录（仅 local 管理员）
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          $ref: '#/components/responses/DividendMonitor'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/AlertError'
+  /api/v1/dividend-alerts/save:
+    post:
+      summary: 添加或更新单股规则，编辑时须携带版本（仅 local 管理员）
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DividendRule'
+      responses:
+        '200':
+          $ref: '#/components/responses/DividendMonitor'
+        '400':
+          $ref: '#/components/responses/AlertError'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/AlertError'
+        '503':
+          $ref: '#/components/responses/AlertError'
+  /api/v1/dividend-alerts/remove:
+    post:
+      summary: 按股票代码和版本移除规则，保留既有历史（仅 local 管理员）
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoveDividendRule'
+      responses:
+        '200':
+          $ref: '#/components/responses/DividendMonitor'
+        '400':
+          $ref: '#/components/responses/AlertError'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/AlertError'
+        '503':
+          $ref: '#/components/responses/AlertError'
+  /api/v1/dividend-alerts/preview:
+    post:
+      summary: 按最近有效收盘试算，不存储、不推送（仅 local 管理员）
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DividendRule'
+      responses:
+        '200':
+          $ref: '#/components/responses/DividendPreview'
+        '400':
+          $ref: '#/components/responses/AlertError'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/AlertError'
+        '503':
+          $ref: '#/components/responses/AlertError'
   /api/v1/market/instruments:
     get:
       summary: 分页查询全局行情标的和显式 Tushare 代码映射
@@ -1266,6 +1340,40 @@ components:
         type: string
         pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
   responses:
+    DividendMonitor:
+      description: 本机规则、候选、最近运行状态及检查记录，通知渠道仅返回名称
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ok, rules, history, channels, candidates]
+            properties:
+              ok: {const: true}
+              rules: {type: array, items: {$ref: '#/components/schemas/DividendRule'}}
+              history: {type: array, items: {type: object}}
+              channels: {type: array, items: {enum: [desktop, pushplus, email]}}
+              candidates: {type: array, items: {type: object}}
+              lastRun: {type: [object, 'null']}
+    DividendPreview:
+      description: 最近可核验交易日的试算结果
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ok, preview]
+            properties:
+              ok: {const: true}
+              preview: {$ref: '#/components/schemas/DividendObservation'}
+    AlertError:
+      description: 参数无效、规则版本冲突或本机组件未就绪
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              ok: {const: false}
+              status: {type: integer}
+              message: {type: string}
     Problem:
       description: RFC 7807 风格错误响应
       content:
@@ -1273,6 +1381,67 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
   schemas:
+    DividendRule:
+      type: object
+      required: [symbol, limits]
+      properties:
+        symbol: {type: string, pattern: '^(000|001|002|003|300|301|600|601|603|605|688)[0-9]{3}$'}
+        name: {type: string, maxLength: 32}
+        version: {type: string, description: 编辑和删除时回传最近读取的版本}
+        mode: {enum: [any, all], default: any}
+        repeat: {enum: [daily, crossing], default: daily}
+        enabled: {type: boolean, default: true}
+        activeFrom: {type: string, format: date, readOnly: true}
+        last:
+          readOnly: true
+          oneOf:
+            - $ref: '#/components/schemas/DividendObservation'
+            - {type: 'null'}
+        limits:
+          description: 每项设下限及上限时触及任一侧即满足，等于边界视为命中
+          type: object
+          minProperties: 1
+          additionalProperties: false
+          properties:
+            pe: {$ref: '#/components/schemas/RatioBound'}
+            pb: {$ref: '#/components/schemas/RatioBound'}
+            priceCent:
+              type: object
+              description: 未复权收盘价，人民币分，正整数字符串
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                low: {type: string, pattern: '^[0-9]{1,12}$'}
+                high: {type: string, pattern: '^[0-9]{1,12}$'}
+    RatioBound:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        low: {type: string, pattern: '^[0-9]{1,9}([.][0-9]{1,8})?$'}
+        high: {type: string, pattern: '^[0-9]{1,9}([.][0-9]{1,8})?$'}
+    RemoveDividendRule:
+      type: object
+      required: [symbol, version]
+      properties:
+        symbol: {type: string}
+        version: {type: string}
+    DividendObservation:
+      type: object
+      properties:
+        date: {type: string, format: date}
+        symbol: {type: string}
+        hit: {type: [boolean, 'null'], description: 无法确定时返回 null}
+        notify: {type: boolean}
+        matched: {type: array, items: {enum: [pe, pb, priceCent]}}
+        reason: {type: string}
+        quote:
+          type: [object, 'null']
+          properties:
+            priceCent: {type: string}
+            pe: {type: [string, 'null']}
+            pb: {type: [string, 'null']}
+            source: {type: string}
     LoginRequest:
       type: object
       required: [code]

@@ -19,6 +19,7 @@ BACKTEST_TAIL_CLI = ROOT / "modules" / "short_term" / "backtest_tail.py"
 
 HELP = """使用方式:
   python3 invest.py ledger [--port 8775]
+  python3 invest.py alerts [status|run]
   python3 invest.py market quotes <代码...> [--history-days 260]
   python3 invest.py market valuation [--no-include-basis]
   python3 invest.py short [策略ID] [策略参数...]
@@ -43,6 +44,8 @@ def build_command(argv: list[str]) -> list[str]:
     domain, *rest = argv
     if domain in {"ledger", "dashboard"}:
         return [sys.executable, str(LEDGER_CLI), *rest]
+    if domain == "alerts":
+        return [sys.executable, "-B", "-X", "utf8", "-m", "modules.dividend_alerts.cli", *rest]
     if domain == "market":
         if not rest:
             raise ValueError("market 需要 quotes 或 valuation")

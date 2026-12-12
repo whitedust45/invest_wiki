@@ -1,0 +1,127 @@
+"""Check confirmed sessions in order and publish one daily report."""
+from __future__ import annotations
+
+import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, time, timedelta, timezone
+
+from modules.market_data.close import FEED_ERRORS
+from .rules import METRICS, Rule, evaluate
+from .store import AlertStore, Conflict
+
+CHINA = timezone(timedelta(hours=8))
+CUTOFF = time(16, 30)
+
+
+def display_value(key: str, raw: str) -> str:
+    if key != "priceCent":
+        return raw
+    yuan, cents = divmod(int(raw), 100)
+    return f"¥{yuan}.{cents:02d}"
+
+
+def digest(day: str, results: list[dict]) -> tuple[str, str]:
+    lines = []
+    for item in results:
+        if not item["notify"]:
+            continue
+        quote = item["quote"]
+        reasons = []
+        for key in item["matched"]:
+            limits = item["limits"][key]
+            threshold = " 或 ".join(("≤" if side == "low" else "≥") + display_value(key, limit)
+                                    for side, limit in limits.items())
+            reasons.append(f"{METRICS[key]} {display_value(key, quote[key])}（{threshold}）")
+        lines.append(f'{item["name"]} {item["symbol"]} · {"，".join(reasons)} · {quote["source"]}')
+    return f"红利收盘提醒 · {day} · {len(lines)} 只命中", "\n".join(lines)
+
+
+def deliver(store: AlertStore, channels: dict):
+    for row in store.pending():
+        send = channels.get(row["channel"])
+        if not send or not store.claim_delivery(row["notification_id"]):
+            continue
+        try:
+            send(*digest(row["trade_date"], json.loads(row["results"])))
+        except Exception:  # A channel failure must not block the others or leak a token in a URL.
+            store.mark_delivery(row["notification_id"], "failed")
+        else:
+            store.mark_delivery(row["notification_id"], "sent")
+
+
+def check(store: AlertStore, market, channels: dict, now: datetime) -> dict:
+    now = now.astimezone(CHINA)
+    try:
+        result = _collect(store, market, channels, now)
+    except Conflict:
+        result = {"status": "waiting", "reason": "检查期间规则有变化，下一轮重新核对"}
+    except FEED_ERRORS:
+        result = {"status": "error", "reason": "交易日或行情源暂不可用，将在下次运行时重试"}
+    finally:
+        deliver(store, channels)
+    result["checkedAt"] = now.isoformat(timespec="seconds")
+    if result["status"] not in {"early", "done"}:
+        store.record_run(result)
+    return result
+
+
+def fetch_batch(market, sessions: list[str], rules: list[dict]) -> dict:
+    def load(symbol):
+        try:
+            return symbol, market.closes(symbol, sessions)
+        except FEED_ERRORS:
+            return symbol, {}
+
+    symbols = [item["symbol"] for item in rules if item["activeFrom"] <= sessions[-1]]
+    # Keep Tushare's quota limiter serialized; cap parallel public lookups for a personal list.
+    workers = 1 if getattr(market, "tushare", None) else 4
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        return dict(executor.map(load, symbols))
+
+
+def _collect(store, market, channels, now):
+    rules = [item for item in store.rules() if item["enabled"]]
+    if not rules:
+        return {"status": "empty"}
+    last = now.date() if now.time() >= CUTOFF else now.date() - timedelta(days=1)
+    while last.weekday() >= 5:
+        last -= timedelta(days=1)
+    start = date.fromisoformat(min(item["activeFrom"] for item in rules))
+    latest = store.history(1)
+    if latest:
+        start = max(start, date.fromisoformat(latest[0]["date"]) + timedelta(days=1))
+    if last < start:
+        return {"status": "done" if latest else "early"}
+    checked = []
+    missing = []
+    while start <= last:
+        end = min(start + timedelta(days=59), last)
+        sessions = sorted(set(market.sessions(start.isoformat(), end.isoformat())))
+        start = end + timedelta(days=1)
+        if not sessions:
+            continue
+        bars = fetch_batch(market, sessions, rules)
+        for day in sessions:
+            results = []
+            for item in rules:
+                if item["activeFrom"] > day:
+                    continue
+                quote = bars[item["symbol"]].get(day)
+                previous = (item["last"] or {}).get("nextState")
+                rule = Rule.parse(item)
+                result = evaluate(rule, quote, day, previous)
+                item["last"] = result
+                results.append({**rule.public(), "version": item["version"], "date": day, **result})
+            pending = [r["symbol"] for r in results if r["hit"] is None and not r["reason"].startswith("停牌")]
+            if (pending and day == now.date().isoformat()
+                    and (now.time() < time(20, 30) or len(pending) == len(results))):
+                return {"status": "waiting", "dates": checked,
+                        "reason": "、".join(pending) + " 数据待确认，稍后自动重试", "results": results}
+            if store.record(day, results, channels, now.isoformat(timespec="seconds")):
+                checked.append(day)
+                missing.extend(f"{day} {r['symbol']}" for r in results if r["hit"] is None)
+    if missing:
+        return {"status": "partial", "dates": checked, "reason": "、".join(missing) + " 数据未确认，详见检查记录"}
+    if not checked:
+        return {"status": "unconfirmed", "reason": "暂无新交易日数据，可能休市或行情延迟"}
+    return {"status": "checked", "dates": checked}
