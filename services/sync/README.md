@@ -1,22 +1,6 @@
-# Sync Service
+# 本地服务与可选 Gitee 同步
 
-`services/sync` 是兼容入口；账本与同步服务的真实实现位于 `modules/ledger/local_service.py`。
-
-目标架构：
-
-```text
-手机/电脑前端
-→ /api/sync/*
-→ 本同步服务
-→ Gitee 私有数据仓库(JSON + commit history)
-```
-
-设计边界：
-
-- 前端不保存、不传递 Gitee token
-- Gitee token 只通过服务端环境变量读取
-- 数据仍以 JSON 文件为主，不引入数据库
-- 本地原型和公网部署使用同一组 API
+`services/sync` 保留兼容入口。实际服务在 [local_service.py](../../modules/ledger/local_service.py)，同时提供网页、账本快照、行情、知识库和提醒管理。浏览器账本以本机数据为主，SQLite 保留流水和设置的历史镜像。Gitee 只用于已配置的私人 JSON 同步，服务端读取 Gitee token，网页不接触它。监控数据库与手机推送凭据不参与同步。
 
 本地模式默认监听 127.0.0.1。无需 Gitee 凭据即可使用本地网页与 SQLite 备份。可选的云同步配置从 `services/sync/.env` 读取，字段示例见 `.env.example`。健康检查的 `sync_enabled` 会标明是否具备连接 Gitee 的配置。
 
@@ -24,26 +8,26 @@
 
 ## 本地运行
 
-在项目根目录运行：
+在项目根目录运行以下命令。
 
 ```bash
 python3 modules/ledger/local_service.py
 ```
 
-然后访问：
+默认本机地址可直接进入桌面或手机布局。
 
 ```text
 http://127.0.0.1:8775/apps/dashboard/index.html
 http://127.0.0.1:8775/apps/dashboard/index-desktop.html
 ```
 
-初始化或刷新 Gitee 数据仓库基础 JSON：
+首次使用云同步前，可在确认目标私库后显式写入或刷新基础 JSON。
 
 ```bash
 python3 modules/ledger/local_service.py --init-gitee
 ```
 
-当前同步 API：
+以下接口提供状态查询和同步。
 
 ```text
 GET  /api/sync/health
@@ -61,7 +45,7 @@ X-App-Key: <APP_ACCESS_KEY>
 
 ## Gitee 数据文件
 
-`--init-gitee` 会在配置的 Gitee 私库中维护以下 JSON：
+`--init-gitee` 会在配置的 Gitee 私库中维护以下 JSON 文件。
 
 ```text
 ledger/current.json

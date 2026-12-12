@@ -1,4 +1,5 @@
 """Notification boundary tests. Never contact real recipients."""
+
 from __future__ import annotations
 
 import json
@@ -21,6 +22,7 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(json.loads(args.kwargs["input"].decode("utf-8"))["body"], "中文 & <公司> $name")
         self.assertTrue(args.kwargs["check"])
         self.assertTrue(args.kwargs["timeout"])
+
     def test_pushplus_ack_is_checked_and_token_is_only_sent_in_https_body(self):
         send = channels({"ALERT_PUSHPLUS_TOKEN": "private-value"})["pushplus"]
         with patch("urllib.request.urlopen") as request:
@@ -34,9 +36,14 @@ class DeliveryTests(unittest.TestCase):
             response.read.return_value = b'{"code":403}'
             with self.assertRaises(RuntimeError):
                 send("收盘提醒", "条件")
+
     def test_email_delivery_requires_explicit_private_settings_and_ssl(self):
-        config = {"ALERT_SMTP_HOST": "mail.invalid", "ALERT_SMTP_USER": "me@example.invalid",
-                  "ALERT_SMTP_PASSWORD": "private-password", "ALERT_SMTP_TO": "phone@example.invalid"}
+        config = {
+            "ALERT_SMTP_HOST": "mail.invalid",
+            "ALERT_SMTP_USER": "me@example.invalid",
+            "ALERT_SMTP_PASSWORD": "private-password",
+            "ALERT_SMTP_TO": "phone@example.invalid",
+        }
         self.assertNotIn("email", channels({"ALERT_SMTP_HOST": "mail.invalid"}))
         with patch("smtplib.SMTP_SSL") as client:
             channels(config)["email"]("红利收盘", "测试数据")
@@ -45,23 +52,55 @@ class DeliveryTests(unittest.TestCase):
         message = client.return_value.__enter__.return_value.send_message.call_args.args[0]
         self.assertEqual(message["To"], "phone@example.invalid")
         self.assertNotIn("private-password", message.as_string())
+
     @unittest.skipUnless(sys.platform == "win32", "requires a Windows desktop")
     def test_windows_has_a_usable_delivery_adapter_without_showing_a_popup(self):
         import subprocess
+
         script = Path(__file__).resolve().parents[2] / "modules/dividend_alerts/notify.ps1"
-        completed = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle",
-                                    "Hidden", "-File", str(script), "-ValidateOnly"], timeout=12, check=True,
-                                   input=json.dumps({"title": "测试", "body": "<内容> &"}).encode(),
-                                   capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        completed = subprocess.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-File",
+                str(script),
+                "-ValidateOnly",
+            ],
+            timeout=12,
+            check=True,
+            input=json.dumps({"title": "测试", "body": "<内容> &"}).encode(),
+            capture_output=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
         self.assertIn(completed.stdout.strip(), (b"toast", b"tray"))
+
     @unittest.skipUnless(sys.platform == "win32", "validates the native Windows task")
     def test_installer_plan_is_non_mutating_hidden_and_catches_missed_checks(self):
         import subprocess
+
         root = Path(__file__).resolve().parents[2]
         script = root / "tools/dashboard/install_dividend_alert_task.ps1"
-        result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle",
-                                 "Hidden", "-File", str(script), "-Mode", "Plan", "-Python", sys.executable],
-                                timeout=25, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        result = subprocess.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-File",
+                str(script),
+                "-Mode",
+                "Plan",
+                "-Python",
+                sys.executable,
+            ],
+            timeout=25,
+            capture_output=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
         self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace")[:200])
         task = json.loads(result.stdout.decode("utf-8-sig"))
         self.assertEqual(task["name"], "InvestWiki-DividendClose")

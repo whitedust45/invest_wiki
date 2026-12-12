@@ -2,7 +2,7 @@
   <view class="ledger-navigation" role="tablist">
     <view wx:for="{{workspaces}}" wx:key="key" class="ledger-category {{item.key === workspace ? 'ledger-active' : ''}}" role="tab" aria-selected="{{workspace === item.key}}" data-section="{{item.key}}" bindtap="selectWorkspace">{{item.label}}</view>
   </view>
-  <view class="ledger-units" wx:if="{{workspace !== 'history' && workspace !== 'tools'}}">按原币种最小单位填写金额，例如 USD 6.66 填 666。</view>
+  <view class="ledger-units" wx:if="{{workspace === 'trade' || workspace === 'cash'}}">金额按分或美分填写，例如 6.66 填 666。</view>
   <view wx:if="{{strategyKey}}" class="card strategy-context-card">
     <view class="section-title-row"><view class="section-title">策略归属</view><view class="section-meta">不可变账本上下文</view></view>
     <view class="muted form-tip">本页新提交的交易将归属到 {{strategyKey}}；预览与确认后才会写入后端事实。</view>
@@ -34,7 +34,8 @@
         <input class="text-input spaced-input" placeholder="标的 ID（在市场页创建后自动带入）" value="{{instrumentId}}" bindinput="onInstrumentIdInput" maxlength="26" />
         <button class="secondary-button" bindtap="goMarket">前往市场页创建或选择标的</button>
         <input class="text-input spaced-input" placeholder="数量，例如 3.5" value="{{quantity}}" bindinput="onQuantityInput" />
-        <input class="text-input spaced-input" placeholder="成交单价（最小单位，如 USD 6.66 填 666）" value="{{unitPriceCent}}" bindinput="onUnitPriceInput" />
+        <input class="text-input spaced-input" type="number" placeholder="成交单价（分或美分）" value="{{unitPriceCent}}" bindinput="onUnitPriceInput" />
+        <view wx:if="{{unitPriceDisplay}}" class="amount-hint">成交单价 {{unitPriceDisplay}}</view>
         <input class="text-input spaced-input" placeholder="手续费最小单位，默认 0" value="{{feeCent}}" bindinput="onFeeInput" />
         <input class="text-input spaced-input" placeholder="备注（可选）" value="{{note}}" bindinput="onNoteInput" maxlength="1000" />
         <button class="primary-button" loading="{{previewing}}" disabled="{{previewing || submitting}}" bindtap="previewTrade">获取预览</button>
@@ -61,7 +62,6 @@
   <block wx:if="{{workspace === 'cash'}}">
     <view class="card cash-flow-card">
       <view class="section-title-row"><view class="section-title">资金操作</view><view class="section-meta">先预览后入账</view></view>
-      <view class="muted form-tip">入金、出金、调拨、费用、分红和利息先在服务端预览。金额填写最小货币单位，例如 USD 6.66 填 666。</view>
       <view wx:if="{{tradeAccounts.length === 0}}" class="empty-tip">请先创建一个启用中的现金账户。</view>
       <view wx:else>
         <picker mode="selector" range="{{cashFlowLabels}}" value="{{cashFlowTypeIndex}}" bindchange="onCashFlowTypeChange">
@@ -79,7 +79,8 @@
         <picker mode="date" value="{{cashFlowOccurredOn}}" bindchange="onCashFlowOccurredOnChange">
           <view class="picker">业务日期：{{cashFlowOccurredOn}}</view>
         </picker>
-        <input class="text-input spaced-input" placeholder="金额最小单位，例如 USD 6.66 填 666" value="{{cashFlowAmountCent}}" bindinput="onCashFlowAmountInput" />
+        <input class="text-input spaced-input" type="number" placeholder="金额（分或美分）" value="{{cashFlowAmountCent}}" bindinput="onCashFlowAmountInput" />
+        <view wx:if="{{cashFlowAmountDisplay}}" class="amount-hint">金额 {{cashFlowAmountDisplay}}</view>
         <view wx:if="{{cashFlowTypes[cashFlowTypeIndex] === 'FUTURES_MARGIN'}}" class="muted form-tip">仅支持 CFFEX 人民币保证金。首次操作会由服务端自动建立可用与锁定保证金科目。</view>
         <view wx:if="{{cashFlowTypes[cashFlowTypeIndex] === 'DIVIDEND'}}">
           <input class="text-input spaced-input" placeholder="分红标的 ID（26 位）" value="{{cashFlowInstrumentId}}" bindinput="onCashFlowInstrumentIdInput" maxlength="26" />

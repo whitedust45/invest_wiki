@@ -52,6 +52,7 @@
           </view>
         </block>
       </view>
+      <button wx:if="{{nextCursor}}" class="secondary-button" disabled="{{busy}}" bindtap="moreHistory">查看更早记录</button>
     </view>
     <view class="muted host-hint">由登录的 Windows 电脑检查。数据延迟会重试，错过的交易日下次运行时补查。停牌、无效或过期的数据不触发对应条件。可在电脑上配置微信或邮件。</view>
   </block>

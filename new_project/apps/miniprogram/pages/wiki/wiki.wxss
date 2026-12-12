@@ -20,3 +20,5 @@
 .back-link, .related, .source-link { color: #126756; }
 .back-link { line-height: 80rpx; font-weight: 550; font-size: 27rpx; }
 .related-list .related:last-child { border: none; padding-bottom: 0; }
+.results-head {display:flex;align-items:center;justify-content:space-between;gap:16rpx;}
+.results-head button {margin:0;}

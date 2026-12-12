@@ -1,6 +1,7 @@
 // Runs an isolated local service and disposable Chromium contexts. No real account access.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { ledgerProtection } from "./test_ledger_protection.mjs";
 import { once } from "node:events";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -23,9 +24,14 @@ try {
     page.on("dialog", dialog => dialog.accept());
     page.on("pageerror", error => errors.push(String(error)));
     await page.route("**/*", route => route.request().url().startsWith(host + "/") ? route.continue() : route.abort());
+    if (process.env.UI_A11Y) {
+      await page.route(host+"/test-axe.js",route=>route.fulfill({
+        path:createRequire(import.meta.url).resolve("axe-core/axe.min.js"),contentType:"application/javascript"
+      }));
+    }
     await page.goto(host + "/apps/dashboard/" + (desktop ? "index-desktop.html" : "index.html"));
     if (process.env.UI_A11Y) {
-      await page.addScriptTag({path:createRequire(import.meta.url).resolve("axe-core/axe.min.js")});
+      await page.addScriptTag({url:host+"/test-axe.js"});
     }
     const checkAccess = async section => {
       if (!process.env.UI_A11Y) return;
@@ -60,6 +66,22 @@ try {
     await page.locator(".nav-item[data-tab=overview]").first().click();
     await page.getByRole("heading", {name:"资产总览", exact:true}).waitFor();
     await button("收盘提醒").click();
+    if (desktop) {
+      const older = "**/api/dividend-alerts*";
+      await page.route(older, async route=>{
+        const cursor = new URL(route.request().url()).searchParams.get("cursor");
+        const response = await route.fetch();
+        const data = await response.json();
+        data.history = [{date:cursor ? "2026-12-10" : "2026-12-11",delivery:{},results:[]}];
+        data.nextCursor = cursor ? null : "2026-12-11";
+        await route.fulfill({json:data});
+      });
+      await button("刷新状态").click();
+      await button("查看更早记录").click();
+      await page.locator(".watch-history").getByText(/2026-12-10/).first().waitFor();
+      assert.ok((await page.locator(".watch-history").innerText()).includes("2026-12-11"));
+      await page.unroute(older);
+    }
     await button("添加股票").click();
     const popup = page.getByRole("dialog");
     await popup.waitFor();
@@ -88,7 +110,24 @@ try {
     await checkAccess("alert dialog");
     const getRules = () => page.evaluate(async()=> (await (await fetch("/api/dividend-alerts")).json()).rules);
     assert.equal((await getRules()).length,0);
-    await button("保存提醒").click();
+    if (desktop) {
+      let lostKey;
+      await page.route("**/api/dividend-alerts/save", async route=>{
+        lostKey = route.request().headers()["idempotency-key"];
+        const saved = await route.fetch();
+        assert.equal(saved.status(),200);
+        await route.abort("failed");
+      },{times:1});
+      await button("保存提醒").click();
+      await popup.getByText(/无法连接提醒服务/).waitFor();
+      assert.ok(lostKey,"rule writes carry an idempotency key");
+      assert.equal((await getRules()).length,1);
+      const replay = page.waitForRequest(req=>req.url().endsWith("/api/dividend-alerts/save"));
+      await button("保存提醒").click();
+      assert.equal((await replay).headers()["idempotency-key"],lostKey);
+    } else {
+      await button("保存提醒").click();
+    }
     const row = page.locator('[data-alert-symbol="600036"]');
     await row.waitFor();
     assert.deepEqual((await getRules())[0].limits,{pe:{low:"8"},pb:{high:"2.15"},priceCent:{low:"1005"}});
@@ -107,7 +146,7 @@ try {
     assert.equal((await getRules())[0].enabled,false);
     await page.reload();
     if (process.env.UI_A11Y) {
-      await page.addScriptTag({path:createRequire(import.meta.url).resolve("axe-core/axe.min.js")});
+      await page.addScriptTag({url:host+"/test-axe.js"});
     }
     await page.locator("#watchSummary").getByText(/暂停/).waitFor();
     await button("收盘提醒").click();
@@ -143,6 +182,25 @@ try {
     await search.fill("xxempty999999");
     await page.getByText(/没有找到/).waitFor();
     assert.equal((await getRules()).length,0);
+    await page.locator("[data-kind='']").click();
+    await search.fill("qld-qqq-120ma-tactical-strategy");
+    await page.locator(".wiki-page [role=status]").filter({hasText:/篇|没有找到/}).waitFor();
+    const draft = page.locator(".wiki-list [data-page-id=qld-qqq-120ma-tactical-strategy]");
+    assert.equal(await draft.count(),0);
+    const toggle = page.getByRole("checkbox",{name:"包含草稿"});
+    await toggle.check();
+    await draft.click();
+    await article.getByRole("heading",{name:/QLD/}).first().waitFor();
+    const content = await article.innerText();
+    for (const word of ["草稿","Yahoo Finance","QQQ/QLD adjusted close daily backtest","2026-07-02"]) {
+      assert.ok(content.includes(word), word);
+    }
+    await button("返回检索").click();
+    await toggle.uncheck();
+    await draft.waitFor({state:"detached"});
+    await search.fill("");
+    await page.locator("[data-more]").click();
+    await page.waitForFunction(()=>document.querySelectorAll(".wiki-list .wiki-row").length===40);
     if (desktop) {
       await page.route("**/api/wiki?id=overview", route=>route.fulfill({json:{ok:true,page:{
         id:"overview",title:"测试标题",type:"overview",tags:[],version:"2026-12-01",
@@ -167,6 +225,7 @@ try {
     console.log("Passed browser checks at " + width + "px");
   }
   await ledgerFlow(browser, host);
+  await ledgerProtection(browser, host);
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

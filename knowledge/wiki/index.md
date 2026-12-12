@@ -10,9 +10,9 @@ updated: 2026-12-13
 
 ## 常用入口
 
-- 从 [全局概览](overview.md) 进入投资框架，或查阅 [术语表](../schema/glossary.md) 中的中英文同义词。
-- **高分红** · [现金流观察候选池](portfolios/high-dividend-cashflow-watchlist.md) · [公司清单](portfolios/a-share-good-companies-list.md) · [护城河评估模板](portfolios/moat-evaluation-template.md)
-- **仓位复核** · [仓位管理框架](portfolios/personal-position-sizing-framework.md) · [组合矩阵](portfolios/personal-hybrid-barbell-matrix.md)
+- 从 [[overview|全局概览]] 进入投资框架，或查阅 [术语表](../schema/glossary.md) 中的中英文同义词。
+- **高分红** · [[high-dividend-cashflow-watchlist|现金流观察候选池]] · [[a-share-good-companies-list|公司清单]] · [[moat-evaluation-template|护城河评估模板]]
+- **仓位复核** · [[personal-position-sizing-framework|仓位管理框架]] · [[personal-hybrid-barbell-matrix|组合矩阵]]
 - **收盘提醒** · [本机使用说明](../../modules/dividend_alerts/README.md)。历史研究中的价格与估值只对应原文日期。提醒条件由本人另行设置。
 
 运行 `python invest.py ledger` 后打开账本的「知识库」，可用股票代码、名称或多个关键词检索正文，在相关页面和反向引用之间跳转。也可以直接用下方索引查找文件。

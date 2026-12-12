@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import errno
 import json
 import re
 import sqlite3
@@ -12,10 +13,12 @@ import subprocess
 import sys
 import urllib.parse
 import urllib.request
+import webbrowser
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from http import HTTPStatus
+from http.client import HTTPConnection, HTTPException
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -89,16 +92,7 @@ def utc_now() -> str:
 
 
 def read_env(path: Path = ENV_FILE) -> dict[str, str]:
-    config: dict[str, str] = {}
-    if not path.exists():
-        return config
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        config[key.strip()] = value.strip()
-    return config
+    return market_api.read_env_file(path)
 
 
 def bounded_int_from_query(query: dict[str, list[str]], key: str, default: int, minimum: int, maximum: int) -> int:
@@ -305,7 +299,7 @@ def validate_ledger_payload(payload: object) -> dict[str, Any]:
 
 def write_ledger_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     created_at = utc_now()
-    payload_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    payload_json = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     with closing(connect_ledger_db()) as conn, conn:
         cursor = conn.execute(
             "INSERT INTO snapshots (created_at, payload_json) VALUES (?, ?)",
@@ -377,7 +371,7 @@ class SyncHandler(SimpleHTTPRequestHandler):
     # Static requests include HEAD. Files are explicitly public, never entire directories.
     PUBLIC_ASSETS = frozenset({
         "index.html", "index-desktop.html", "app.js", "styles.css", "styles.desktop.css",
-        "workspace.js", "workspace.css", "landscape.svg", "alerts.css", "alerts.js", "wiki.css", "wiki.js",
+        "workspace.js", "ledger-storage.js", "workspace.css", "landscape.svg", "alerts.css", "alerts.js", "wiki.css", "wiki.js",
         "data/position-quotes.json", "data/position-history.json", "data/ic-im-valuation.json",
         "data/dividend-watchlist-defaults.json",
     })
@@ -404,6 +398,10 @@ class SyncHandler(SimpleHTTPRequestHandler):
 
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                         "connect-src 'self' https://web.ifzq.gtimg.cn; img-src 'self' data:; "
+                         "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -461,6 +459,9 @@ class SyncHandler(SimpleHTTPRequestHandler):
             return
         if path == "/api/ic-im-valuation":
             self.handle_ic_im_valuation()
+            return
+        if path == "/api/market-data/quote":
+            self.handle_live_quote()
             return
         if path == "/api/position-quotes":
             self.handle_position_quotes()
@@ -523,11 +524,15 @@ class SyncHandler(SimpleHTTPRequestHandler):
 
     def send_json(self, status: HTTPStatus, payload: dict[str, Any]) -> None:
         body = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # Navigation can cancel a read after the response has already been prepared.
+            self.close_connection = True
 
     def client(self) -> GiteeClient:
         return GiteeClient(self.config)
@@ -555,18 +560,27 @@ class SyncHandler(SimpleHTTPRequestHandler):
     def handle_wiki_query(self) -> None:
         try:
             params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True,
-                                           max_num_fields=3, errors="strict")
-            if params.keys() - {"id", "kind", "q"} or any(len(values) != 1 for values in params.values()):
+                                           max_num_fields=6, errors="strict")
+            if any(len(values) != 1 for values in params.values()):
                 raise ValueError()
-            result = wiki.query(page_id=params.get("id", [""])[0], kind=params.get("kind", [""])[0],
-                                q=params.get("q", [""])[0])
+            result = wiki.request({key: values[0] for key, values in params.items()})
         except ValueError:
             result = {"ok": False, "status": 400, "message": "检索参数无效"}
         self.send_json(HTTPStatus(result.get("status", 200)), result)
 
     def handle_alert_request(self, action: str) -> None:
         try:
-            data = self.read_json_body(limit=16384) if action != "status" else None
+            if action == "status":
+                params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True,
+                                               max_num_fields=2, errors="strict")
+                if params.keys() - {"cursor", "limit"} or any(len(values) != 1 for values in params.values()):
+                    raise ValueError()
+                data = {key: values[0] for key, values in params.items()}
+            else:
+                data = self.read_json_body(limit=16384)
+                if not isinstance(data, dict):
+                    raise ValueError()
+                data["_requestId"] = self.headers.get("Idempotency-Key")
         except (ValueError, OverflowError):
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "message": "监控请求无效或过长"})
             return
@@ -615,6 +629,20 @@ class SyncHandler(SimpleHTTPRequestHandler):
             self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "job not found"})
             return
         self.send_json(HTTPStatus.OK, {"ok": True, "job": job})
+
+    def handle_live_quote(self) -> None:
+        """Parse external quote text on the host. The ledger never executes vendor scripts."""
+        try:
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True,
+                                          max_num_fields=1, errors="strict")
+            quote = market_api.live_quote(query.get("symbol", [""])[0])
+        except ValueError:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "message": "请选择支持的沪深标的"})
+            return
+        except market_api.MarketDataError:
+            self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "message": "当前行情不可用"})
+            return
+        self.send_json(HTTPStatus.OK, {"ok": True, "quote": quote})
 
     def handle_position_quotes(self) -> None:
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
@@ -797,9 +825,24 @@ class SyncHandler(SimpleHTTPRequestHandler):
         self.send_json(HTTPStatus.OK, {"ok": True, "domain": domain, "path": DATA_FILES[domain], "sha": (result.get("content") or {}).get("sha")})
 
 
+def local_dashboard_exists(port: int) -> bool:
+    # The launcher must never redirect into an unrelated service that owns the same port.
+    try:
+        with closing(HTTPConnection("127.0.0.1", port, timeout=2)) as connection:
+            connection.request("GET", "/api/sync/health")
+            response = connection.getresponse()
+            if response.status != 200:
+                return False
+            data = json.loads(response.read(16384))
+            return isinstance(data, dict) and data.get("ok") is True and data.get("service") == "invest-wiki-sync"
+    except (ValueError, OSError, HTTPException):
+        return False
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Serve dashboard and sync JSON data through Gitee.")
     parser.add_argument("--host")
+    parser.add_argument("--open", action="store_true", help="Open the local dashboard in your browser.")
     parser.add_argument("--port", type=int)
     parser.add_argument("--init-gitee", action="store_true", help="Initialize/update configured Gitee data files from local JSON/SQLite.")
     return parser.parse_args(argv)
@@ -820,10 +863,23 @@ def main(argv: list[str]) -> int:
         return 0
     if config.host not in {"127.0.0.1", "localhost", "::1"} and not config.app_access_key:
         raise SystemExit("非本机监听需要配置 APP_ACCESS_KEY。")
+    if args.open and config.host not in {"127.0.0.1", "localhost"}:
+        raise SystemExit("一键打开仅支持本机地址，请使用 --host 127.0.0.1。")
     SyncHandler.config = config
-    server = ThreadingHTTPServer((config.host, config.port), SyncHandler)
-    print(f"Serving dashboard + sync API on http://{config.host}:{config.port}/apps/dashboard/index.html")
+    url = f"http://{config.host}:{config.port}/"
     try:
+        server = ThreadingHTTPServer((config.host, config.port), SyncHandler)
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE:
+            raise
+        if args.open and local_dashboard_exists(config.port):
+            webbrowser.open(url)
+            return 0
+        raise SystemExit(f"端口 {config.port} 已被占用。请检查本机运行的服务。") from None
+    print(f"投资账本已启动  {url}\n保留此窗口即可使用，按 Ctrl+C 退出。", flush=True)
+    try:
+        if args.open:
+            webbrowser.open(url)
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nStopping sync service")

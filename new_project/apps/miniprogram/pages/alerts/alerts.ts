@@ -1,6 +1,6 @@
 import {request} from "../../utils/api";
 import {alertSummary, channelName, Check, checkText, createDraft, Draft, endpoint, fetchAlerts, historyRows,
-  metrics, Rule, Status, Stock, thresholds, toRule} from "../../utils/alerts";
+  metrics, Rule, Status, Stock, thresholds, toRule, updateAlert} from "../../utils/alerts";
 
 type Tap = WechatMiniprogram.TouchEvent;
 interface Data {
@@ -17,6 +17,7 @@ interface Data {
   summary: string;
   history: ReturnType<typeof historyRows>;
   selectedDate: string;
+  nextCursor: string|null;
   lastRun: string;
   pending: string[];
   channels: string;
@@ -40,6 +41,7 @@ interface Methods {
   deleteRule(): void;
   update(action: "remove" | "save" | "preview", draft: Draft): Promise<void>;
   openDay(event: Tap): void;
+  moreHistory(): Promise<void>;
 }
 
 function message(error: unknown): string {
@@ -49,7 +51,7 @@ function message(error: unknown): string {
 Page<Data, Methods>({
   data:{
     requestedSymbol:"", busy:false, loaded:false, errorMessage:"", formError:"", editing:false, draft:createDraft(),
-    choices:[], candidates:[], rules:[], summary:"读取中…", history:[], selectedDate:"",
+    choices:[], candidates:[], rules:[], summary:"读取中…", history:[], nextCursor:null, selectedDate:"",
     lastRun:"", pending:[], channels:"", preview:"", metrics
   },
 
@@ -73,7 +75,7 @@ Page<Data, Methods>({
       candidates:status.candidates, choices:[], summary:alertSummary(status),
       channels:status.channels.map(name=>channelName[name]).join("、"),
       rules:status.rules.map(rule=>({...rule, criteria:thresholds(rule.limits), latest:rule.last ? checkText(rule.last) : ""})),
-      history:historyRows(status), selectedDate:status.history[0]?.date || "",
+      history:historyRows(status), nextCursor:status.nextCursor, selectedDate:status.history[0]?.date || "",
       lastRun:last ? "最近检查 " + last.checkedAt.slice(0,16).replace("T"," ") + (last.reason ? " · "+last.reason : "") : "",
       pending:(last?.results || []).map(item => item.name + " · " + checkText(item))
     });
@@ -182,13 +184,26 @@ Page<Data, Methods>({
         const result = await request<{preview:Check}>(endpoint + "/preview", "POST", payload);
         this.setData({preview:checkText(result.preview)});
       } else {
-        this.applyStatus(await request<Status>(endpoint + "/" + action, "POST", payload));
+        this.applyStatus(await updateAlert(action, payload));
         wx.showToast({title:action === "save" ? "提醒已保存" : "提醒已删除", icon:"success"});
         wx.pageScrollTo({scrollTop:0,duration:0});
       }
     } catch (error) {
       if (this.data.editing) this.setData({formError:message(error)});
       else this.setData({errorMessage:message(error)});
+    } finally {
+      this.setData({busy:false});
+    }
+  },
+
+  async moreHistory() {
+    if (this.data.busy || !this.data.nextCursor) return;
+    this.setData({busy:true,errorMessage:""});
+    try {
+      const status = await fetchAlerts(this.data.nextCursor);
+      this.setData({history:this.data.history.concat(historyRows(status)),nextCursor:status.nextCursor});
+    } catch (error) {
+      this.setData({errorMessage:message(error)});
     } finally {
       this.setData({busy:false});
     }

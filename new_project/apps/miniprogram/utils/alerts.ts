@@ -1,4 +1,5 @@
 import {request} from "./api";
+import {newIdempotencyKey} from "./idempotency";
 
 type Metric = "pe" | "pb" | "priceCent";
 type Sides = {low?: string; high?: string};
@@ -24,6 +25,7 @@ export interface Check extends Stock {
   limits?: Limits;
 }
 export interface Status {
+  nextCursor:string|null;
   rules: Rule[];
   history: {date: string; delivery: Record<string, string>; results: Check[]}[];
   channels: string[];
@@ -39,8 +41,24 @@ export const metrics = [
 ] as const;
 export const channelName: Record<string,string> = {desktop:"桌面",pushplus:"微信",email:"邮件"};
 
-export function fetchAlerts(): Promise<Status> {
-  return request<Status>(endpoint, "GET");
+export function fetchAlerts(cursor?:string): Promise<Status> {
+  return request<Status>(endpoint, "GET", cursor ? {cursor} : undefined);
+}
+
+const pendingWrites = new Map<string,string>();
+export async function updateAlert(action:"save"|"remove", payload:object): Promise<Status> {
+  const signature = action + JSON.stringify(payload);
+  const key = pendingWrites.get(signature) || newIdempotencyKey();
+  pendingWrites.set(signature,key);
+  try {
+    const result = await request<Status>(endpoint + "/" + action, "POST", payload, {"Idempotency-Key":key});
+    pendingWrites.delete(signature);
+    return result;
+  } catch (error) {
+    const status = (error as {statusCode?:number}).statusCode;
+    if (status && status < 500) pendingWrites.delete(signature);
+    throw error;
+  }
 }
 
 export function alertSummary(data: Status): string {
@@ -68,7 +86,7 @@ function price(raw?: string): string {
 }
 
 function priceCent(raw: string): string {
-  if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(raw)) throw new Error("收盘价请填写正数，最多 2 位小数");
+  if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(raw) || !/[1-9]/.test(raw)) throw new Error("收盘价请填写正数，最多 2 位小数");
   const [integer, decimal = ""] = raw.split(".");
   return (integer + decimal.padEnd(2, "0")).replace(/^0+(?=\d)/,"");
 }
