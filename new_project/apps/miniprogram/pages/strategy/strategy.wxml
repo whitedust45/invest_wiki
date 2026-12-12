@@ -1,9 +1,13 @@
 <view class="page-shell strategy-page">
   <view class="page-header">
-    <view class="page-kicker">STRATEGY WORKSPACE</view>
-    <view class="title">策略</view>
-    <view class="page-description">规则、输入、评估和账本事实分开留痕。状态只说明条件，不生成自动交易指令。</view>
+    <view class="title">策略与风险</view>
+    <view class="page-description">按原币种查看规则和评估结果。策略状态不会触发交易。</view>
   </view>
+
+  <navigator wx:if="{{localDevelopment}}" class="card local-link" url="/pages/alerts/alerts">
+    <view><view class="section-title">高分红 · 收盘提醒</view><view class="muted">自选股的 PE-TTM、PB 与收盘价</view></view>
+    <text class="link-arrow">›</text>
+  </navigator>
 
   <view class="strategy-principle card">
     <view class="section-title-row"><view class="section-title">当前工作区</view><view class="section-meta">原币种核算</view></view>

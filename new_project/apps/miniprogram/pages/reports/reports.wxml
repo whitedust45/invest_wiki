@@ -1,12 +1,11 @@
 <view class="page-shell">
   <view class="page-header">
-    <view class="page-kicker">复核优先 · 原币种独立</view>
-    <view class="title">报表</view>
-    <view class="page-description">净值、资产分布、策略状态、估值与流水均来自服务端事实；CNY 与 USD 不会被相加或隐式换汇。</view>
+    <view class="title">投资报表</view>
+    <view class="page-description">人民币与美元分别展示，保留原币种金额。</view>
   </view>
 
   <view class="card reports-hero">
-    <view class="reports-eyebrow">DAILY SNAPSHOT</view>
+    <view class="reports-eyebrow">每日快照</view>
     <view class="reports-value">净值历史</view>
     <view class="muted">只在估值完整时追加同币种快照。未估值日期会保留缺口，不以成本、零值或混币数字填充。</view>
     <button class="primary-button" loading="{{recordingSnapshot}}" disabled="{{recordingSnapshot}}" bindtap="recordTodaySnapshot">重算并记录今日快照</button>

@@ -515,4 +515,32 @@ assert.equal(localRequest("/api/position-quotes").headers["X-App-Key"], "browser
 assert.equal(localRequest("https://example.invalid/api/ledger").headers?.["X-App-Key"], undefined);
 assert.equal(localRequest("//example.invalid/api/ledger").headers?.["X-App-Key"], undefined);
 
+const localToday = new Function("Date", extractFunction("today") + "\nreturn today();");
+class EarlyMorning extends Date {
+  constructor() { super("2026-12-12T16:30:00.000Z"); }
+}
+assert.equal(localToday(EarlyMorning), "2026-12-13", "the local ledger date follows Beijing midnight");
+
+
+// Values shown as bars must come from this ledger, never an illustrative price path.
+const visual = new Function("moduleIcon", "yuan", "pct", "escapeHtml",
+  extractFunction("moduleVisual") + "\nreturn moduleVisual;")(()=>"", value=>value + " 万", value=>value + "%", String);
+const observed = {
+  highDividend:25, hardCash:50, reverseRepo:10, annualDividend:1, bucketTotals:{QQQ:12, QLD:7},
+  spyPutBudget:2, futuresEquity:48, usedMargin:16, futuresPool:51
+};
+for (const [key,label,figures] of [
+  ["dividend","现金与高分红",[25,50,10]],
+  ["put","保费预算",[2,3]],
+  ["ic","期货资金",[48,16]],
+  ["qqq","持仓构成",[12,7]]
+]) {
+  const html = visual(key,observed,{divCoverage:8,qqqPct:14,putPct:1,putBudgetTarget:3});
+  assert.ok(html.includes(label),key + " describes a real comparison");
+  for(const amount of figures) assert.ok(html.includes(amount + " 万"));
+  assert.ok(!html.includes("示意图") && !html.includes("NaN"));
+}
+const none = visual("dividend",{highDividend:0,hardCash:0,reverseRepo:0},{});
+assert.ok(!none.includes("NaN") && !none.includes("Infinity"));
+
 console.log("dashboard core tests passed");

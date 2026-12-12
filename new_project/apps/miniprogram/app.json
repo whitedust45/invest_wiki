@@ -6,19 +6,21 @@
     "pages/import/import",
     "pages/strategy/strategy",
     "pages/market/market",
+    "pages/alerts/alerts",
+    "pages/wiki/wiki",
     "pages/reports/reports"
   ],
   "window": {
     "navigationBarTitleText": "个人投资账本",
-    "navigationBarBackgroundColor": "#FFFDF9",
+    "navigationBarBackgroundColor": "#FFFFFF",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#F7F4EE"
+    "backgroundColor": "#F4F6F5"
   },
   "tabBar": {
     "custom": true,
-    "color": "#64748B",
-    "selectedColor": "#0F766E",
-    "backgroundColor": "#FFFDF9",
+    "color": "#506562",
+    "selectedColor": "#126756",
+    "backgroundColor": "#FFFFFF",
     "borderStyle": "white",
     "list": [
       {"pagePath": "pages/overview/overview", "text": "总览"},

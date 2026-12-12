@@ -1,4 +1,4 @@
-import {request} from "../../utils/api";
+import {isLocalDevelopment, request} from "../../utils/api";
 import {newIdempotencyKey} from "../../utils/idempotency";
 
 type AssetType = "EQUITY" | "ETF" | "INDEX" | "FUTURE" | "OPTION";
@@ -60,6 +60,7 @@ interface MarketOverviewDisplay {
 }
 
 interface MarketPageData {
+  localDevelopment: boolean;
   creating: boolean;
   assetTypes: AssetType[];
   assetTypeIndex: number;
@@ -120,6 +121,7 @@ interface MarketPageMethods {
 
 Page<MarketPageData, MarketPageMethods>({
   data: {
+    localDevelopment:isLocalDevelopment(),
     creating: false,
     assetTypes: ["EQUITY", "ETF", "INDEX", "FUTURE", "OPTION"],
     assetTypeIndex: 1,

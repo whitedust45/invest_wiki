@@ -1,0 +1,107 @@
+<view class="page-shell alerts-page">
+  <block wx:if="{{!editing}}">
+    <view class="card alerts-banner">
+      <view class="alerts-heading">
+        <view>
+          <view class="alerts-count">{{summary}}</view>
+          <view class="alerts-caption">北京时间 16:30 · 交易日收盘后</view>
+          <view class="alerts-caption" wx:if="{{channels}}">{{channels}}通知</view>
+        </view>
+        <button class="watch-add" bindtap="startNew" disabled="{{!loaded || busy}}">＋ 添加股票</button>
+      </view>
+    </view>
+    <view wx:if="{{errorMessage}}" class="error-message">{{errorMessage}}</view>
+    <view class="alerts-heading watch-section">
+      <view class="section-title">我的自选</view>
+      <button class="inline-action" loading="{{busy}}" disabled="{{busy}}" bindtap="refresh">刷新状态</button>
+    </view>
+    <view wx:if="{{loaded && !rules.length}}" class="card watch-empty">
+      <view class="watch-name">还没有添加股票</view>
+      <view class="muted">从候选股中选择或输入沪深 A 股代码，再设置 PE-TTM、PB 或未复权收盘价阈值。</view>
+      <button class="secondary-button" bindtap="startNew" disabled="{{busy}}">查看候选股</button>
+    </view>
+    <view wx:for="{{rules}}" wx:key="symbol" class="card watch-item">
+      <view class="alerts-heading">
+        <view class="watch-name">{{item.name}} <text class="watch-symbol" wx:if="{{item.name !== item.symbol}}">{{item.symbol}}</text></view>
+        <view class="status-tag {{item.enabled ? '' : 'tag-off'}}">{{item.enabled ? '监控中' : '已暂停'}}</view>
+      </view>
+      <view class="criteria">{{item.criteria}}</view>
+      <view class="muted">{{item.mode === 'all' ? '全部满足' : '任一满足'}} · {{item.repeat === 'daily' ? '命中日汇总' : '仅首次越线'}}</view>
+      <view wx:if="{{item.latest}}" class="check-detail">{{item.latest}}</view>
+      <view class="watch-actions">
+        <navigator class="inline-action" url="/pages/wiki/wiki?q={{item.symbol}}">查笔记</navigator>
+        <button class="inline-action" disabled="{{busy}}" data-symbol="{{item.symbol}}" bindtap="toggleRule">{{item.enabled ? '暂停' : '启用'}}</button>
+        <button class="inline-action" disabled="{{busy}}" data-symbol="{{item.symbol}}" bindtap="editRule">编辑</button>
+      </view>
+    </view>
+    <view class="section-title watch-section">检查记录</view>
+    <view class="card">
+      <view class="muted" wx:if="{{lastRun}}">{{lastRun}}</view>
+      <view class="check-detail" wx:for="{{pending}}" wx:key="*this">{{item}}</view>
+      <view class="muted" wx:if="{{!history.length}}">暂无收盘记录</view>
+      <view class="check-day" wx:for="{{history}}" wx:key="date">
+        <view class="alerts-heading day-heading" data-date="{{item.date}}" bindtap="openDay" role="button">
+          <view>{{item.date}} · {{item.count}} 只命中</view>
+          <view class="muted">{{item.delivery}} {{selectedDate === item.date ? '−' : '＋'}}</view>
+        </view>
+        <block wx:if="{{selectedDate === item.date}}">
+          <view class="check-detail" wx:for="{{item.items}}" wx:for-item="check" wx:key="symbol">
+            <view class="watch-name">{{check.name}} · {{check.symbol}}</view>
+            <view>{{check.description}}</view><view class="muted">{{check.thresholds}}</view>
+            <view class="muted" wx:if="{{check.repeated}}">连续命中，未重复提醒</view>
+          </view>
+        </block>
+      </view>
+    </view>
+    <view class="muted host-hint">由登录的 Windows 电脑检查。数据延迟会重试，错过的交易日下次运行时补查。停牌、无效或过期的数据不触发对应条件。可在电脑上配置微信或邮件。</view>
+  </block>
+  <block wx:else>
+    <view class="alerts-heading">
+      <view class="section-title">{{draft.version ? '编辑提醒' : '添加股票'}}</view>
+      <button class="inline-action" disabled="{{busy}}" bindtap="cancelEdit">取消</button>
+    </view>
+    <view class="card watch-form">
+      <view class="stock-fields">
+        <view class="stock-code"><view class="field-label">沪深 A 股</view>
+          <input class="field" placeholder="输入代码或名称" value="{{draft.symbol}}" data-field="symbol" maxlength="32" disabled="{{busy || !!draft.version}}" bindinput="onInput"/>
+        </view>
+        <view class="stock-alias"><view class="field-label">股票名称</view>
+          <input class="field" placeholder="可选" value="{{draft.name}}" data-field="name" maxlength="32" disabled="{{busy}}" bindinput="onInput"/>
+        </view>
+      </view>
+      <scroll-view wx:if="{{choices.length}}" class="choices" scroll-x>
+        <button wx:for="{{choices}}" wx:key="symbol" disabled="{{busy}}" class="stock-choice" data-symbol="{{item.symbol}}" bindtap="selectStock">{{item.name}} {{item.symbol}}</button>
+      </scroll-view>
+      <view class="threshold-grid threshold-header"><text>提醒条件</text><text>下限 ≤</text><text>上限 ≥</text></view>
+      <view class="threshold-grid" wx:for="{{metrics}}" wx:key="key">
+        <view>{{item.label}}</view>
+        <input class="field" type="digit" placeholder="不设" aria-label="{{item.label}}下限" value="{{draft[item.low]}}" data-field="{{item.low}}" maxlength="18" disabled="{{busy}}" bindinput="onInput"/>
+        <input class="field" type="digit" placeholder="不设" aria-label="{{item.label}}上限" value="{{draft[item.high]}}" data-field="{{item.high}}" maxlength="18" disabled="{{busy}}" bindinput="onInput"/>
+      </view>
+      <view class="muted">未复权收盘价。可只填一侧，等于阈值也算命中。</view>
+      <view class="option-row">
+        <text>指标组合</text><view class="pill-set">
+          <button class="pill {{draft.mode === 'any' ? 'active-pill' : ''}}" data-field="mode" data-value="any" bindtap="chooseOption">任一满足</button>
+          <button class="pill {{draft.mode === 'all' ? 'active-pill' : ''}}" data-field="mode" data-value="all" bindtap="chooseOption">全部满足</button>
+        </view>
+      </view>
+      <view class="option-row">
+        <text>提醒频率</text><view class="pill-set">
+          <button class="pill {{draft.repeat === 'daily' ? 'active-pill' : ''}}" data-field="repeat" data-value="daily" bindtap="chooseOption">命中日汇总</button>
+          <button class="pill {{draft.repeat === 'crossing' ? 'active-pill' : ''}}" data-field="repeat" data-value="crossing" bindtap="chooseOption">仅首次越线</button>
+        </view>
+      </view>
+      <view class="muted">{{draft.repeat === 'daily' ? '每个命中的交易日汇总一次。' : '恢复后再次越线才会重新提醒。'}}</view>
+      <view class="alerts-heading enabled-row"><text>启用此提醒</text>
+        <switch color="#126756" checked="{{draft.enabled}}" disabled="{{busy}}" bindchange="changeEnabled"/>
+      </view>
+    </view>
+    <view wx:if="{{preview}}" class="check-detail"><view class="watch-name">预览结果 · 不发送通知</view>{{preview}}</view>
+    <view wx:if="{{formError}}" class="error-message">{{formError}}</view>
+    <view class="save-row">
+      <button class="secondary-button" disabled="{{busy}}" bindtap="previewRule">预览结果</button>
+      <button class="primary-button" disabled="{{busy}}" loading="{{busy}}" bindtap="saveRule">保存提醒</button>
+    </view>
+    <button wx:if="{{draft.version}}" class="inline-action remove-alert" disabled="{{busy}}" bindtap="deleteRule">删除提醒</button>
+  </block>
+</view>

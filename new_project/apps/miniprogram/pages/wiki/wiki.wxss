@@ -1,0 +1,22 @@
+.knowledge { padding-bottom: calc(56rpx + env(safe-area-inset-bottom)); overflow-wrap: anywhere; }
+.search-box { display: flex; gap: 16rpx; align-items: center; }
+.search-box .field { flex: 1; background: white; min-width: 0; }
+.search-box button { flex: none; width: 144rpx; margin: 0; min-height: 84rpx; padding: 0; }
+.kinds { width: 100%; margin: 20rpx 0; white-space: nowrap; }
+.kind { display: inline-block; padding: 0 23rpx; font-size: 26rpx; min-height: 70rpx; margin-right: 5rpx; background: transparent; color: #5f716e; }
+.kind::after { border: 0; }
+.selected-kind { color: #104e41; font-weight: 650; background: #e0eee7; }
+.wiki-result, .related, .wiki-source { padding: 24rpx 0; font-size: 27rpx; line-height: 1.65; border-bottom: 2rpx solid #e0e8e5; }
+.wiki-title { font-weight: 650; font-size: 29rpx; margin-bottom: 8rpx; line-height: 1.5; }
+.source-date { margin-top: 7rpx; font-size: 23rpx; color: #5f716e; }
+.article-title { margin: 16rpx 0; font-size: 37rpx; font-weight: 650; line-height: 1.45; }
+.article-line { line-height: 1.87; font-size: 29rpx; margin: 18rpx 0; }
+.article-heading { font-weight: 650; font-size: 32rpx; margin-top: 40rpx; }
+.article-table, .article-aside { margin: 5rpx 0; padding: 12rpx; background: #f4f7f6; color: #304f44; font-size: 26rpx; }
+.date-note { border-bottom: 2rpx solid #e0e8e5; padding: 22rpx 0; }
+.source-heading { margin-top: 50rpx; }
+.source-link { font-size: 23rpx; word-break: break-all; }
+.related-list { margin-top: 24rpx; }
+.back-link, .related, .source-link { color: #126756; }
+.back-link { line-height: 80rpx; font-weight: 550; font-size: 27rpx; }
+.related-list .related:last-child { border: none; padding-bottom: 0; }

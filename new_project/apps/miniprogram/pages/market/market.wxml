@@ -1,9 +1,13 @@
 <view class="page-shell">
   <view class="page-header">
-    <view class="page-kicker">全局标的主数据</view>
-    <view class="title">市场</view>
-    <view class="page-description">先维护全局标的和显式 Tushare 代码，再提交经核验的本地快照。自动刷新只补齐缺失字段，绝不覆盖可靠导入。</view>
+    <view class="title">市场与标的</view>
+    <view class="page-description">优先使用导入的行情，自动刷新只补充缺失字段。</view>
   </view>
+
+  <navigator wx:if="{{localDevelopment}}" class="card local-link" url="/pages/alerts/alerts">
+    <view><view class="section-title">高分红 · 收盘提醒</view><view class="muted">自选股的 PE-TTM、PB 与收盘价</view></view>
+    <text class="link-arrow">›</text>
+  </navigator>
 
   <view class="card market-workspace-card">
     <view class="section-title-row"><view class="section-title">行情工作台</view><view class="section-meta">导入优先 · 自动源补缺</view></view>

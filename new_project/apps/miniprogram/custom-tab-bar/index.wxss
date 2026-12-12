@@ -1,7 +1,7 @@
 .tab-bar {
   align-items: flex-start;
-  background: #FFFDF9;
-  border-top: 2rpx solid #E1DBD2;
+  background: #FFFFFF;
+  border-top: 2rpx solid #E0E8E5;
   bottom: 0;
   display: flex;
   height: 118rpx;
@@ -18,7 +18,7 @@
 
 .tab-item {
   align-items: center;
-  color: #6D675F;
+  color: #5F716E;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -135,7 +135,7 @@
 }
 
 .tab-item-active {
-  color: #0F766E;
+  color: #126756;
   font-weight: 650;
 }
 
